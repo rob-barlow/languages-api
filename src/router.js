@@ -1,0 +1,36 @@
+// The route table: the one place to see every endpoint the API has.
+//
+// Add an endpoint by writing a handler in routes/ and adding one line here.
+// Routes require a signed-in user unless marked { public: true }.
+
+import { json } from "./http.js";
+import * as piles from "./routes/piles.js";
+
+const route = (method, pathname, handler, { public: isPublic = false } = {}) => ({
+  method,
+  pattern: new URLPattern({ pathname }),
+  handler,
+  public: isPublic,
+});
+
+const routes = [
+  route("GET", "/health", () => json({ ok: true }), { public: true }),
+
+  route("GET", "/languages/:lang/piles", piles.list),
+  route("DELETE", "/languages/:lang/piles", piles.clear),
+  route("POST", "/languages/:lang/piles/import", piles.importFromBrowser),
+  route("PUT", "/languages/:lang/piles/:verb", piles.set),
+  route("DELETE", "/languages/:lang/piles/:verb", piles.remove),
+];
+
+// -> { route, params } | { methodNotAllowed: true } | null
+export function matchRoute(method, pathname) {
+  let pathMatched = false;
+  for (const r of routes) {
+    const match = r.pattern.exec({ pathname });
+    if (!match) continue;
+    pathMatched = true;
+    if (r.method === method) return { route: r, params: match.pathname.groups };
+  }
+  return pathMatched ? { methodNotAllowed: true } : null;
+}

@@ -1,0 +1,4 @@
+# Copy to .dev.vars (git-ignored) for local `npm run dev`. These override the vars in wrangler.jsonc.
+# The auth service must be running locally (port 8787) so its public key can be fetched.
+AUTH_URL=http://localhost:8787
+ALLOWED_HOSTS=localhost

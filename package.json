@@ -1,0 +1,20 @@
+{
+  "name": "languages-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Central API (Cloudflare Worker + D1) shared by every language site",
+  "scripts": {
+    "dev": "wrangler dev --port 8789",
+    "deploy": "wrangler deploy",
+    "test": "node --test",
+    "db:migrate:local": "wrangler d1 migrations apply languages --local",
+    "db:migrate:remote": "wrangler d1 migrations apply languages --remote"
+  },
+  "dependencies": {
+    "jose": "^6.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

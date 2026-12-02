@@ -1,0 +1,120 @@
+# languages-api
+
+The central API for the language-learning sites (`fr.`, `it.`, `es.`). A Cloudflare Worker
+backed by a D1 (SQLite) database. It stores which "pile" each signed-in user has put each verb
+in, separately per language.
+
+## How it fits together
+
+```
+fr.robdev.uk ─┐
+it.robdev.uk ─┼──► api.robdev.uk  (this project) ──► D1 database
+es.robdev.uk ─┘          │
+                         └─ verifies the session cookie with the auth service's public key
+auth.robdev.uk  (separate project): Google sign-in, sets the shared session cookie
+```
+
+- **auth** answers "who is this?" by signing a session cookie scoped to `.robdev.uk`.
+- **languages-api** (this project) trusts that cookie, using only the auth service's *public* key, and
+  stores data against the user's id (`sub`). It never contacts the auth service per request and could
+  not forge a session.
+- **The sites** are static front-ends that call this API from the browser.
+
+One database and one API serve every language. `lang` is a column, not a separate database, so a
+future cross-language scoreboard is a single query.
+
+## Folder layout
+
+```
+src/
+  index.js        entry point: the request pipeline (route -> auth -> CSRF check -> handler -> CORS)
+  router.js       the route table: every endpoint in one place
+  routes/
+    piles.js      handlers: validate input, call db/, shape the response
+  db/
+    piles.js      all SQL for the piles table
+    users.js      SQL for the users table
+  auth.js         verifies the session cookie (JWT) against the auth service's JWKS
+  cors.js         allowed-origin checks, CORS headers, preflight, CSRF origin check
+  validate.js     input validation (pure functions, unit tested)
+  http.js         json() / readJson() / HttpError
+  config.js       constants: languages, piles, limits
+migrations/       D1 schema (0001_init.sql)
+test/             unit tests (npm test)
+wrangler.jsonc    Worker, D1 binding, routes and non-secret config
+```
+
+Read in this order: `index.js` → `router.js` → `routes/piles.js` → `db/piles.js`.
+The layers only call downwards: handlers use `db/` and `validate.js`; `db/` knows nothing about HTTP.
+
+## Endpoints
+
+All require a signed-in user (the `session` cookie) except `/health`. `:lang` is one of `fr`, `it`, `es`.
+Responses are JSON; errors look like `{ "error": "message" }`.
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| `GET` | `/health` | | `{ ok: true }` |
+| `GET` | `/languages/:lang/piles` | | `{ piles: { "être": "always", ... } }` |
+| `PUT` | `/languages/:lang/piles/:verb` | `{ "pile": "dont" \| "sometimes" \| "always" }` | `{ verb, pile }` |
+| `DELETE` | `/languages/:lang/piles/:verb` | | `{ ok: true }` (takes the verb out of its pile) |
+| `DELETE` | `/languages/:lang/piles` | | `{ ok: true }` (reset all progress in that language) |
+| `POST` | `/languages/:lang/piles/import` | `{ "piles": { "être": "always", ... } }` | `{ imported, skipped }` |
+
+`import` is for moving a browser's `localStorage` progress to the server once. Existing server
+piles win: only verbs the user has no pile for are added. Send verbs in the URL percent-encoded
+(`%C3%AAtre`); `encodeURIComponent` does this.
+
+Status codes: `400` invalid input, `401` not signed in, `403` origin not allowed, `404` unknown
+language or route, `405` wrong method, `413` body too large, `415` not JSON.
+
+## Data model
+
+See [migrations/0001_init.sql](migrations/0001_init.sql).
+
+- `users (sub, name, picture, created_at)`: `sub` is Google's stable user id. A row is created the
+  first time a user saves something.
+- `piles (user_sub, lang, verb, pile, updated_at)`: primary key `(user_sub, lang, verb)`. No row means
+  the verb is not sorted yet.
+
+## Security model
+
+- **Identity** comes only from the verified session JWT (ES256, issuer = the auth service). The user id
+  is never taken from the URL or body, so one user cannot read or write another's data.
+- **CSRF**: the session cookie is shared across all of `.robdev.uk`, so any sibling site's browser
+  requests carry it. Requests that change data must therefore come from an allowed `Origin`
+  (`ALLOWED_HOSTS`) and use `Content-Type: application/json` (a plain HTML form can't).
+- **CORS**: only `ALLOWED_HOSTS` sites may read responses. List the exact language sites, not the
+  whole domain.
+- **Input** is validated before it reaches SQL (language whitelist, verb pattern, pile whitelist, size
+  limits), and all queries use bound parameters.
+
+## Local development
+
+You need the [auth](../auth) service running locally (`npm run dev` there, port 8787), because this
+API fetches its public key.
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars     # AUTH_URL=http://localhost:8787, ALLOWED_HOSTS=localhost
+npm run db:migrate:local           # creates the local SQLite database
+npm run dev                        # http://localhost:8789
+npm test                           # unit tests
+```
+
+## Deploying
+
+1. Create the database once: `npx wrangler d1 create languages`, then paste the printed
+   `database_id` into [wrangler.jsonc](wrangler.jsonc).
+2. Check the `vars` in `wrangler.jsonc`: `AUTH_URL` and `ALLOWED_HOSTS`.
+3. `npm run db:migrate:remote`
+4. `npm run deploy`. The `routes` entry attaches `api.robdev.uk` (the domain must be on Cloudflare DNS).
+
+## Common changes
+
+- **Add a language**: add its code to `LANGS` in [src/config.js](src/config.js), add its site to
+  `ALLOWED_HOSTS`, and deploy. No migration.
+- **Add an endpoint**: write a handler in `src/routes/`, any SQL in `src/db/`, and add one line to
+  `src/router.js`.
+- **Change the schema**: add `migrations/0002_<name>.sql` and run the migrate commands. Never edit
+  an applied migration.

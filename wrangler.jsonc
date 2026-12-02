@@ -1,0 +1,32 @@
+{
+	"name": "languages-api",
+	"main": "src/index.js",
+	"compatibility_date": "2026-11-30",
+	"observability": {
+		"enabled": true
+	},
+	// Served at https://api.robdev.uk (the domain must be on Cloudflare DNS).
+	"routes": [
+		{
+			"pattern": "api.robdev.uk",
+			"custom_domain": true
+		}
+	],
+	// D1 database. Create it once with `npx wrangler d1 create languages`, then paste the
+	// database_id it prints here. (Local dev uses a local SQLite file and ignores the id.)
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "languages",
+			"database_id": "a15d3164-9093-42d2-b254-b872c79edcf0",
+			"migrations_dir": "migrations"
+		}
+	],
+	// Production values. Local dev overrides both in .dev.vars (see .dev.vars.example).
+	"vars": {
+		// The auth service. Its public key verifies session cookies, and its origin is the expected issuer.
+		"AUTH_URL": "https://auth.robdev.uk",
+		// Sites allowed to call this API from a browser. Add it.robdev.uk, es.robdev.uk as they launch.
+		"ALLOWED_HOSTS": "fr.robdev.uk"
+	}
+}
