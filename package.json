@@ -9,7 +9,9 @@
     "deploy": "wrangler deploy",
     "test": "node --test",
     "db:migrate:local": "wrangler d1 migrations apply languages --local",
-    "db:migrate:remote": "wrangler d1 migrations apply languages --remote"
+    "db:migrate:remote": "wrangler d1 migrations apply languages --remote",
+    "db:rebuild-scores:local": "wrangler d1 execute languages --local --file scripts/rebuild-scores.sql",
+    "db:rebuild-scores:remote": "wrangler d1 execute languages --remote --file scripts/rebuild-scores.sql"
   },
   "dependencies": {
     "jose": "^6.0.0"

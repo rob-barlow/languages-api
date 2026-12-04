@@ -2,7 +2,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseLang, parseVerb, parsePile, parseImportBody, parseAnswerBody } from "../src/validate.js";
+import { parseLang, parseVerb, parsePile, parseImportBody, parseAnswerBody, parseBoardQuery, parseProfileBody, parseImportPoints } from "../src/validate.js";
 import { HttpError } from "../src/http.js";
 
 const status = fn => {
@@ -73,4 +73,32 @@ test("answers: bad bodies are rejected", () => {
   bad({ verb: "être", mode: "conj", tense: "presente", dir: "fr-en", correct: true }); // dir not allowed
   bad({ verb: "être", mode: "meaning", dir: "fr-en", correct: "yes" }); // must be a boolean
   bad({ verb: "être", mode: "meaning", dir: "fr-en", correct: 1 });
+});
+
+test("board query: defaults to all languages, all time; rejects unknown values", () => {
+  const q = s => parseBoardQuery(new URLSearchParams(s));
+  assert.deepEqual(q(""), { lang: "all", period: "all" });
+  assert.deepEqual(q("lang=es&period=week"), { lang: "es", period: "week" });
+  assert.equal(status(() => q("lang=de")), 404);
+  assert.equal(status(() => q("period=month")), 400);
+});
+
+test("profile: names are trimmed and limited to 2-20 safe characters", () => {
+  assert.deepEqual(parseProfileBody({ displayName: "  Rob B  ", public: true }), { displayName: "Rob B", public: true });
+  assert.equal(parseProfileBody({ displayName: "José_2-0", public: false }).displayName, "José_2-0");
+  const bad = body => assert.equal(status(() => parseProfileBody(body)), 400);
+  bad({ displayName: "R", public: true });
+  bad({ displayName: "x".repeat(21), public: true });
+  bad({ displayName: "Rob  B", public: true }); // double space
+  bad({ displayName: "<b>hi</b>", public: true });
+  bad({ displayName: "Rob", public: "yes" });
+  bad({ public: true });
+  bad(null);
+});
+
+test("import points: a whole number from 0 to 5,000,000", () => {
+  assert.equal(parseImportPoints({ points: 1234 }), 1234);
+  assert.equal(parseImportPoints({ points: 0 }), 0);
+  for (const points of [-1, 1.5, "100", null, 5000001]) assert.equal(status(() => parseImportPoints({ points })), 400);
+  assert.equal(status(() => parseImportPoints(undefined)), 400);
 });

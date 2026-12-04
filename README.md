@@ -31,10 +31,14 @@ src/
   router.js       the route table: every endpoint in one place
   routes/
     piles.js      handlers: validate input, call db/, shape the response
-    answers.js    handlers for recording answers and reading your score
+    answers.js    handlers for recording answers, importing points and reading your score
+    scoreboard.js the public scoreboard
+    profile.js    your display name and opt-in
   db/
     piles.js      all SQL for the piles table
-    answers.js    SQL for the answers log and the scores totals
+    answers.js    SQL for the answers log, imports and the scores totals
+    scoreboard.js SQL for the boards (reads scores, never the log)
+    profiles.js   SQL for display names
     users.js      SQL for the users table
   auth.js         verifies the session cookie (JWT) against the auth service's JWKS
   cors.js         allowed-origin checks, CORS headers, preflight, CSRF origin check
@@ -42,6 +46,7 @@ src/
   validate.js     input validation (pure functions, unit tested)
   http.js         json() / readJson() / HttpError
   config.js       constants: languages, piles, limits
+scripts/          rebuild-scores.sql (recompute totals from the log)
 migrations/       D1 schema (0001_init.sql)
 test/             unit tests (npm test); test-helpers/d1.js runs the real SQL in memory
 wrangler.jsonc    Worker, D1 binding, routes and non-secret config
@@ -65,6 +70,10 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | `POST` | `/languages/:lang/piles/import` | `{ "piles": { "être": "always", ... } }` | `{ imported, skipped }` |
 | `POST` | `/languages/:lang/answers` | `{ verb, mode, dir?, tense?, correct }` | `{ awarded, total }` |
 | `GET` | `/languages/:lang/score` | | `{ total, week }` (this user's points) |
+| `POST` | `/languages/:lang/answers/import` | `{ points }` | `{ imported, total }`. One-off, capped at 150,000, all-time only; `409` if already done |
+| `GET` | `/scoreboard?lang=fr\|it\|es\|all&period=all\|week` | | `{ entries: [{ rank, name, points, you }], you }`. **Public** (works signed out) |
+| `GET` | `/me/profile` | | `{ displayName, public }` |
+| `PUT` | `/me/profile` | `{ displayName, public }` | the saved profile; `409` if the name is taken |
 
 `import` is for moving a browser's `localStorage` progress to the server once. Existing server
 piles win: only verbs the user has no pile for are added. Send verbs in the URL percent-encoded
@@ -76,12 +85,18 @@ client. `mode` is `meaning` (needs `dir`: `fr-en` or `en-fr`) or `conj` (needs `
 minute and 1,000 a day (`429`). Weeks run Monday 00:00 UTC. Design and decisions:
 [language-learning-apps/docs/specs/scoreboard.md](../language-learning-apps/docs/specs/scoreboard.md).
 
+**Scoreboard.** Only players who chose a display name and ticked "show me" appear (top 50, ties share a rank).
+The response never contains account names, emails or ids. `you` is `{ points, rank, listed }` for a signed-in
+caller (rank is `null` when not listed). Names are 2-20 letters, digits, spaces, `_` or `-`, unique ignoring case.
+The board reads the `scores` table; if it ever disagrees with the log, `npm run db:rebuild-scores:local|remote`
+rebuilds it from `answers`.
+
 Status codes: `400` invalid input, `401` not signed in, `403` origin not allowed, `404` unknown
-language or route, `405` wrong method, `413` body too large, `415` not JSON, `429` too many answers.
+language or route, `405` wrong method, `413` body too large, `415` not JSON, `409` name taken or points already imported, `429` too many answers.
 
 ## Data model
 
-See [migrations/0001_init.sql](migrations/0001_init.sql) and [migrations/0002_scoreboard.sql](migrations/0002_scoreboard.sql).
+See [migrations/0001_init.sql](migrations/0001_init.sql) and [migrations/0002_scoreboard.sql](migrations/0002_scoreboard.sql) (+ `0003_import_once.sql`).
 
 - `users (sub, name, picture, created_at, email)`: `sub` is Google's stable user id, or `email:<uuid>` for
   email-code users. The auth service creates the row at sign-in (and owns `email`); this API refreshes
@@ -90,7 +105,7 @@ See [migrations/0001_init.sql](migrations/0001_init.sql) and [migrations/0002_sc
   the verb is not sorted yet.
 - `answers`: append-only log, one row per answer, with the points awarded. The source of truth.
 - `scores (user_sub, lang, total, week_start, week_points)`: running totals the scoreboards read; rebuildable from `answers`.
-- `profiles (user_sub, display_name, public)`: opt-in public name for the scoreboard (used by the next step).
+- `profiles (user_sub, display_name, public)`: opt-in public name for the scoreboard; the only name ever shown.
 
 ## Security model
 

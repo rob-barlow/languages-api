@@ -21,6 +21,19 @@ export const TENSE_PATTERN = /^[a-z_]{1,32}$/;
 export const MAX_ANSWERS_PER_MINUTE = 30;
 export const MAX_ANSWERS_PER_DAY = 1000;
 
+// Scoreboard and profiles.
+export const SCOREBOARD_SIZE = 50;
+export const PERIODS = ["all", "week"];
+export const DISPLAY_NAME_MIN = 2;
+export const DISPLAY_NAME_MAX = 20;
+// Letters, digits, "_" and "-", with single spaces between words.
+export const DISPLAY_NAME_PATTERN = /^[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)*$/u;
+
+// Points a signed-out player may bring over when they first sign in: one day's maximum (decision 0004).
+// They live only in the browser and cannot be verified, so anything above this is cut down to it.
+export const MAX_IMPORTED_POINTS = 150000;
+export const MAX_IMPORT_REQUEST_POINTS = 5000000; // a request claiming more than this is rejected as nonsense
+
 // Name of the session cookie set by the auth service.
 export const SESSION_COOKIE = "session";
 

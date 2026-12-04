@@ -1,11 +1,13 @@
 // The route table: the one place to see every endpoint the API has.
 //
 // Add an endpoint by writing a handler in routes/ and adding one line here.
-// Routes require a signed-in user unless marked { public: true }.
+// Routes require a signed-in user unless marked { public: true } (the handler then gets user = null for visitors).
 
 import { json } from "./http.js";
 import * as answers from "./routes/answers.js";
 import * as piles from "./routes/piles.js";
+import * as profile from "./routes/profile.js";
+import * as scoreboard from "./routes/scoreboard.js";
 
 const route = (method, pathname, handler, { public: isPublic = false } = {}) => ({
   method,
@@ -25,6 +27,11 @@ const routes = [
 
   route("POST", "/languages/:lang/answers", answers.record),
   route("GET", "/languages/:lang/score", answers.score),
+  route("POST", "/languages/:lang/answers/import", answers.importPoints),
+
+  route("GET", "/scoreboard", scoreboard.board, { public: true }), // anyone can look; signed-in callers also see "you"
+  route("GET", "/me/profile", profile.get),
+  route("PUT", "/me/profile", profile.put),
 ];
 
 // -> { route, params } | { methodNotAllowed: true } | null

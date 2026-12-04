@@ -1,6 +1,9 @@
 // Input validation. Pure functions that throw HttpError, so they are easy to unit test.
 
-import { LANGS, PILES, VERB_PATTERN, MAX_IMPORT_ENTRIES, MODES, DIRS, TENSE_PATTERN } from "./config.js";
+import {
+  LANGS, PILES, VERB_PATTERN, MAX_IMPORT_ENTRIES, MODES, DIRS, TENSE_PATTERN, PERIODS,
+  DISPLAY_NAME_MIN, DISPLAY_NAME_MAX, DISPLAY_NAME_PATTERN, MAX_IMPORT_REQUEST_POINTS,
+} from "./config.js";
 import { HttpError } from "./http.js";
 
 export function parseLang(value) {
@@ -60,4 +63,33 @@ export function parseAnswerBody(body) {
   if (typeof tense !== "string" || !TENSE_PATTERN.test(tense)) throw new HttpError(400, "tense is required for conjugation answers.");
   if (dir !== undefined) throw new HttpError(400, "dir only applies to meaning answers.");
   return { verb, mode, dir: null, tense, correct };
+}
+
+// Query string for GET /scoreboard: ?lang=fr|it|es|all&period=all|week (both optional).
+export function parseBoardQuery(searchParams) {
+  const lang = searchParams.get("lang") ?? "all";
+  const period = searchParams.get("period") ?? "all";
+  if (lang !== "all") parseLang(lang);
+  if (!PERIODS.includes(period)) throw new HttpError(400, `period must be one of: ${PERIODS.join(", ")}.`);
+  return { lang, period };
+}
+
+// Body for PUT /me/profile: { displayName, public }. Returns the name trimmed.
+export function parseProfileBody(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Body must be a JSON object.");
+  if (typeof body.public !== "boolean") throw new HttpError(400, "public must be true or false.");
+  const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
+  if (displayName.length < DISPLAY_NAME_MIN || displayName.length > DISPLAY_NAME_MAX || !DISPLAY_NAME_PATTERN.test(displayName)) {
+    throw new HttpError(400, `displayName must be ${DISPLAY_NAME_MIN}-${DISPLAY_NAME_MAX} characters: letters, digits, spaces, "_" or "-".`);
+  }
+  return { displayName, public: body.public };
+}
+
+// Body for POST /answers/import: { points } (a whole number; the cap is applied by the caller).
+export function parseImportPoints(body) {
+  const points = body?.points;
+  if (!Number.isInteger(points) || points < 0 || points > MAX_IMPORT_REQUEST_POINTS) {
+    throw new HttpError(400, `points must be a whole number from 0 to ${MAX_IMPORT_REQUEST_POINTS}.`);
+  }
+  return points;
 }

@@ -54,6 +54,36 @@ export async function recordAnswer(db, user, lang, answer, points, now) {
   return (await getScore(db, user.sub, lang, now)).total;
 }
 
+export class AlreadyImportedError extends Error {}
+
+// Brings a signed-out player's points over, once per user per language (a unique index enforces "once").
+// The import is one log row with source 'import'. It raises the all-time total but never the weekly figure.
+// Returns the new all-time total. `points` must already be capped by the caller.
+export async function recordImport(db, user, lang, points, now) {
+  try {
+    await db.batch([
+      upsertUser(db, user),
+      db
+        .prepare(
+          `INSERT INTO answers (user_sub, lang, verb, mode, dir, tense, correct, points, source, created_at)
+           VALUES (?1, ?2, '', 'meaning', 'fr-en', NULL, 1, ?3, 'import', ?4)`,
+        )
+        .bind(user.sub, lang, points, now),
+      db
+        .prepare(
+          `INSERT INTO scores (user_sub, lang, total, week_start, week_points, updated_at)
+           VALUES (?1, ?2, ?3, ?4, 0, ?5)
+           ON CONFLICT (user_sub, lang) DO UPDATE SET total = total + excluded.total, updated_at = excluded.updated_at`,
+        )
+        .bind(user.sub, lang, points, weekStart(now), now),
+    ]);
+  } catch (err) {
+    if (/UNIQUE/i.test(String(err?.message)) && /answers/i.test(String(err?.message))) throw new AlreadyImportedError();
+    throw err;
+  }
+  return (await getScore(db, user.sub, lang, now)).total;
+}
+
 // -> { total, week }: all-time points, and points earned since Monday 00:00 UTC. Zeros if the user has no row.
 export async function getScore(db, sub, lang, now) {
   const row = await db

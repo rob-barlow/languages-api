@@ -2,7 +2,8 @@
 //   index.js (this file) -> router.js (which endpoints exist) -> routes/ (handlers) -> db/ (SQL)
 //
 // Every request goes through the same pipeline:
-//   preflight? -> find route -> authenticate -> CSRF check (writes only) -> handler -> add CORS headers
+//   preflight? -> find route -> authenticate (required unless the route is public) -> CSRF check (writes only)
+//   -> handler -> add CORS headers
 // and any HttpError thrown on the way becomes a JSON error response.
 
 import { authenticate } from "./auth.js";
@@ -20,11 +21,9 @@ async function handle(request, env) {
   if (match.methodNotAllowed) throw new HttpError(405, "Method not allowed.");
   const { route, params } = match;
 
-  let user = null;
-  if (!route.public) {
-    user = await authenticate(request, env);
-    if (!user) throw new HttpError(401, "Not signed in.");
-  }
+  // Public routes (the scoreboard) still learn who is calling, if anyone, so they can say "you".
+  const user = await authenticate(request, env);
+  if (!route.public && !user) throw new HttpError(401, "Not signed in.");
   if (!READ_METHODS.includes(request.method)) requireAllowedOrigin(env, request);
 
   return route.handler({ request, env, params, user });
