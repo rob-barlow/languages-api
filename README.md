@@ -11,7 +11,7 @@ fr.robdev.uk ─┐
 it.robdev.uk ─┼──► api.robdev.uk  (this project) ──► D1 database
 es.robdev.uk ─┘          │
                          └─ verifies the session cookie with the auth service's public key
-auth.robdev.uk  (separate project): Google sign-in, sets the shared session cookie
+auth.robdev.uk  (separate project): Google or email-code sign-in, sets the shared session cookie
 ```
 
 - **auth** answers "who is this?" by signing a session cookie scoped to `.robdev.uk`.
@@ -31,16 +31,19 @@ src/
   router.js       the route table: every endpoint in one place
   routes/
     piles.js      handlers: validate input, call db/, shape the response
+    answers.js    handlers for recording answers and reading your score
   db/
     piles.js      all SQL for the piles table
+    answers.js    SQL for the answers log and the scores totals
     users.js      SQL for the users table
   auth.js         verifies the session cookie (JWT) against the auth service's JWKS
   cors.js         allowed-origin checks, CORS headers, preflight, CSRF origin check
+  points.js       pure rules: points per answer, week/day boundaries, answer limits
   validate.js     input validation (pure functions, unit tested)
   http.js         json() / readJson() / HttpError
   config.js       constants: languages, piles, limits
 migrations/       D1 schema (0001_init.sql)
-test/             unit tests (npm test)
+test/             unit tests (npm test); test-helpers/d1.js runs the real SQL in memory
 wrangler.jsonc    Worker, D1 binding, routes and non-secret config
 ```
 
@@ -60,22 +63,34 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | `DELETE` | `/languages/:lang/piles/:verb` | | `{ ok: true }` (takes the verb out of its pile) |
 | `DELETE` | `/languages/:lang/piles` | | `{ ok: true }` (reset all progress in that language) |
 | `POST` | `/languages/:lang/piles/import` | `{ "piles": { "être": "always", ... } }` | `{ imported, skipped }` |
+| `POST` | `/languages/:lang/answers` | `{ verb, mode, dir?, tense?, correct }` | `{ awarded, total }` |
+| `GET` | `/languages/:lang/score` | | `{ total, week }` (this user's points) |
 
 `import` is for moving a browser's `localStorage` progress to the server once. Existing server
 piles win: only verbs the user has no pile for are added. Send verbs in the URL percent-encoded
 (`%C3%AAtre`); `encodeURIComponent` does this.
 
+**Points.** `POST .../answers` logs one answer; the server decides the points (100 for a correct meaning
+into English, 150 out of English, 100 for conjugation, 0 for wrong answers) and never trusts a score from the
+client. `mode` is `meaning` (needs `dir`: `fr-en` or `en-fr`) or `conj` (needs `tense`). Limits: 30 answers a
+minute and 1,000 a day (`429`). Weeks run Monday 00:00 UTC. Design and decisions:
+[language-learning-apps/docs/specs/scoreboard.md](../language-learning-apps/docs/specs/scoreboard.md).
+
 Status codes: `400` invalid input, `401` not signed in, `403` origin not allowed, `404` unknown
-language or route, `405` wrong method, `413` body too large, `415` not JSON.
+language or route, `405` wrong method, `413` body too large, `415` not JSON, `429` too many answers.
 
 ## Data model
 
-See [migrations/0001_init.sql](migrations/0001_init.sql).
+See [migrations/0001_init.sql](migrations/0001_init.sql) and [migrations/0002_scoreboard.sql](migrations/0002_scoreboard.sql).
 
-- `users (sub, name, picture, created_at)`: `sub` is Google's stable user id. A row is created the
-  first time a user saves something.
+- `users (sub, name, picture, created_at, email)`: `sub` is Google's stable user id, or `email:<uuid>` for
+  email-code users. The auth service creates the row at sign-in (and owns `email`); this API refreshes
+  `name` and `picture` when a user saves something. `name` and `email` are private: never return them to other users.
 - `piles (user_sub, lang, verb, pile, updated_at)`: primary key `(user_sub, lang, verb)`. No row means
   the verb is not sorted yet.
+- `answers`: append-only log, one row per answer, with the points awarded. The source of truth.
+- `scores (user_sub, lang, total, week_start, week_points)`: running totals the scoreboards read; rebuildable from `answers`.
+- `profiles (user_sub, display_name, public)`: opt-in public name for the scoreboard (used by the next step).
 
 ## Security model
 

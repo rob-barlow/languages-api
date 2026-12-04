@@ -1,5 +1,6 @@
-// The users table. A row is created the first time someone saves data, and refreshed after that,
-// so the future scoreboard can show names without calling the auth service.
+// The users table. The auth service creates a row at sign-in; saving data here creates it if missing and
+// refreshes the name and picture. `name` and `email` are private (the email-code `name` is the start of the
+// email address), so never expose them to other users: the scoreboard uses profiles.display_name instead.
 //
 // These functions return *prepared statements* rather than running them, so callers can put them
 // in the same atomic batch as the write they belong to.

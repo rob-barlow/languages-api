@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { dayStart, limitMessage, pointsFor, weekStart } from "../src/points.js";
+
+test("points: 100 for a meaning into English, 150 out of English, 100 for conjugation", () => {
+  assert.equal(pointsFor({ mode: "meaning", dir: "fr-en", correct: true }), 100);
+  assert.equal(pointsFor({ mode: "meaning", dir: "en-fr", correct: true }), 150);
+  assert.equal(pointsFor({ mode: "conj", dir: null, correct: true }), 100);
+});
+
+test("points: wrong answers earn nothing", () => {
+  assert.equal(pointsFor({ mode: "meaning", dir: "en-fr", correct: false }), 0);
+  assert.equal(pointsFor({ mode: "conj", dir: null, correct: false }), 0);
+});
+
+const utc = iso => Date.parse(iso) / 1000;
+
+test("weeks start on Monday 00:00 UTC", () => {
+  const monday = utc("2026-11-30T00:00:00Z"); // a Monday
+  assert.equal(weekStart(monday), monday);
+  assert.equal(weekStart(utc("2026-12-02T15:30:00Z")), monday); // Wednesday
+  assert.equal(weekStart(utc("2026-12-06T23:59:59Z")), monday); // Sunday night
+  assert.equal(weekStart(utc("2026-12-07T00:00:00Z")), utc("2026-12-07T00:00:00Z")); // next Monday
+  assert.equal(new Date(weekStart(utc("2026-12-04T12:00:00Z")) * 1000).getUTCDay(), 1);
+});
+
+test("days start at 00:00 UTC", () => {
+  assert.equal(dayStart(utc("2026-12-04T23:59:59Z")), utc("2026-12-04T00:00:00Z"));
+});
+
+test("limits: 30 a minute and 1,000 a day", () => {
+  assert.equal(limitMessage({ lastMinute: 29, today: 999 }), null);
+  assert.match(limitMessage({ lastMinute: 30, today: 30 }), /slow down/);
+  assert.match(limitMessage({ lastMinute: 0, today: 1000 }), /Daily/);
+});

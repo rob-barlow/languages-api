@@ -1,0 +1,65 @@
+// The answers log and the running totals in `scores` that go with it. SQL for both lives here.
+//
+// Recording an answer is one atomic batch: log row, then the score update. The log is the source of truth;
+// `scores` is a cache of its sums that the scoreboards read.
+
+import { upsertUser } from "./users.js";
+import { dayStart, weekStart } from "../points.js";
+
+// How many answers this user has given in the last minute and since 00:00 UTC today (for the limits).
+export async function countRecent(db, sub, now) {
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(SUM(created_at > ?2), 0) AS lastMinute, COUNT(*) AS today
+       FROM answers WHERE user_sub = ?1 AND created_at >= ?3 AND source = 'answer'`,
+    )
+    .bind(sub, now - 60, dayStart(now))
+    .first();
+  return { lastMinute: row.lastMinute, today: row.today };
+}
+
+// Logs one answer worth `points` and adds them to the user's totals. Returns the new all-time total
+// for this language. Answers worth 0 are logged but leave the totals alone.
+export async function recordAnswer(db, user, lang, answer, points, now) {
+  const statements = [
+    upsertUser(db, user),
+    db
+      .prepare(
+        `INSERT INTO answers (user_sub, lang, verb, mode, dir, tense, correct, points, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+      )
+      .bind(user.sub, lang, answer.verb, answer.mode, answer.dir, answer.tense, answer.correct ? 1 : 0, points, now),
+  ];
+
+  if (points > 0) {
+    // week_points restarts when the stored week is not the current one (SQLite evaluates every
+    // right-hand side against the old row, so `week_start` in the CASE is the previous value).
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO scores (user_sub, lang, total, week_start, week_points, updated_at)
+           VALUES (?1, ?2, ?3, ?4, ?3, ?5)
+           ON CONFLICT (user_sub, lang) DO UPDATE SET
+             total       = total + excluded.total,
+             week_points = CASE WHEN week_start = excluded.week_start THEN week_points + excluded.week_points
+                                ELSE excluded.week_points END,
+             week_start  = excluded.week_start,
+             updated_at  = excluded.updated_at`,
+        )
+        .bind(user.sub, lang, points, weekStart(now), now),
+    );
+  }
+
+  await db.batch(statements);
+  return (await getScore(db, user.sub, lang, now)).total;
+}
+
+// -> { total, week }: all-time points, and points earned since Monday 00:00 UTC. Zeros if the user has no row.
+export async function getScore(db, sub, lang, now) {
+  const row = await db
+    .prepare("SELECT total, week_start, week_points FROM scores WHERE user_sub = ?1 AND lang = ?2")
+    .bind(sub, lang)
+    .first();
+  if (!row) return { total: 0, week: 0 };
+  return { total: row.total, week: row.week_start === weekStart(now) ? row.week_points : 0 };
+}

@@ -18,7 +18,7 @@ function readCookie(request, name) {
   return null;
 }
 
-// Returns { sub, name, picture } for a valid session, or null. `sub` is the stable Google user id.
+// Returns { sub, name, picture } for a valid session, or null. `sub` is the stable user id (Google's, or `email:<uuid>`).
 export async function authenticate(request, env) {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) return null;

@@ -4,6 +4,7 @@
 // Routes require a signed-in user unless marked { public: true }.
 
 import { json } from "./http.js";
+import * as answers from "./routes/answers.js";
 import * as piles from "./routes/piles.js";
 
 const route = (method, pathname, handler, { public: isPublic = false } = {}) => ({
@@ -21,6 +22,9 @@ const routes = [
   route("POST", "/languages/:lang/piles/import", piles.importFromBrowser),
   route("PUT", "/languages/:lang/piles/:verb", piles.set),
   route("DELETE", "/languages/:lang/piles/:verb", piles.remove),
+
+  route("POST", "/languages/:lang/answers", answers.record),
+  route("GET", "/languages/:lang/score", answers.score),
 ];
 
 // -> { route, params } | { methodNotAllowed: true } | null
