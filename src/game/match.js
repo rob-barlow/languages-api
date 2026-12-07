@@ -7,12 +7,16 @@
 // Reading order: setup() -> fetch() (someone connects) -> webSocketMessage() (an answer) -> alarm() (time passes).
 
 import { DurableObject } from "cloudflare:workers";
+import { completeGame, expireGame } from "../db/games.js";
 import { bothSeated, join } from "./lobby.js";
 import * as messages from "./messages.js";
 import { applyAnswer, buildCards, newMatch, nextDeadline, startMatch, timeUp } from "./rules.js";
 
 const EXPIRES_AFTER_MS = 10 * 60 * 1000; // a match nobody joins is thrown away after this
 const CLEAN_UP_AFTER_MS = 60 * 1000; // a finished match stays this long (so a refresh still shows the result)
+
+// What the games table needs to find this match's row.
+const gameKey = state => ({ code: state.code, createdAt: state.createdAt, guestSub: state.subs[1] });
 
 export class Match extends DurableObject {
   constructor(ctx, env) {
@@ -22,9 +26,13 @@ export class Match extends DurableObject {
   }
 
   // Called by the create endpoint. -> false if this code is already taken by an existing match.
-  async setup({ lang, settings, hostSub, hostName }) {
+  // `code` and `createdAt` (unix seconds) identify this match's row in the games table.
+  async setup({ code, createdAt, lang, settings, hostSub, hostName }) {
     if (await this.ctx.storage.get("state")) return false;
     await this.save({
+      code,
+      createdAt,
+      recorded: false, // has the result been written to the games table yet?
       lang,
       settings,
       subs: [hostSub, null],
@@ -93,7 +101,10 @@ export class Match extends DurableObject {
     await this.save(next);
     this.tell(1, () => messages.score(match, 1));
     this.tell(2, () => messages.score(match, 2));
-    if (match.phase === "finished") this.announceEnd(match);
+    if (match.phase === "finished") {
+      this.announceEnd(match);
+      await this.record(next);
+    }
   }
 
   // Time has passed: the race, or sudden death, or the waiting, or the post-match wait may be over.
@@ -104,16 +115,25 @@ export class Match extends DurableObject {
     const { match } = state;
 
     if (match.phase === "finished") {
-      if (state.cleanupAt !== null && now >= state.cleanupAt) return this.cleanUp("The match is over.");
+      if (state.cleanupAt !== null && now >= state.cleanupAt) {
+        if (!state.recorded) await this.record(state); // one last try if the first write failed
+        return this.cleanUp("The match is over.");
+      }
     } else if (match.phase === "waiting") {
-      if (now >= state.expiresAt) return this.cleanUp("Nobody joined this match, so it expired.");
+      if (now >= state.expiresAt) {
+        await this.attempt(() => expireGame(this.env.DB, gameKey(state), Math.floor(now / 1000)));
+        return this.cleanUp("Nobody joined this match, so it expired.");
+      }
     } else {
       const after = timeUp(match, now);
       if (after !== match) {
         const next = { ...state, match: after, cleanupAt: after.phase === "finished" ? now + CLEAN_UP_AFTER_MS : null };
         await this.save(next);
         if (after.phase === "sudden_death") this.tellBoth(() => messages.overtime(after, now));
-        if (after.phase === "finished") this.announceEnd(after);
+        if (after.phase === "finished") {
+          this.announceEnd(after);
+          await this.record(next);
+        }
         return;
       }
     }
@@ -131,6 +151,23 @@ export class Match extends DurableObject {
     await this.ctx.storage.put("state", state);
     const due = state.cleanupAt ?? nextDeadline(state.match) ?? state.expiresAt;
     await this.ctx.storage.setAlarm(due);
+  }
+
+  // Writes the finished match's result to the games table. The players have already been told the result, so a
+  // database problem must never get in their way: it is logged, and tried once more when the match is cleaned up.
+  async record(state) {
+    const written = await this.attempt(() => completeGame(this.env.DB, { ...gameKey(state), match: state.match }, Math.floor(Date.now() / 1000)));
+    if (written !== undefined) await this.save({ ...state, recorded: true });
+  }
+
+  // Runs a database write; -> its result, or undefined (after logging) if it failed.
+  async attempt(write) {
+    try {
+      return await write();
+    } catch (err) {
+      console.error("games table write failed", err);
+      return undefined;
+    }
   }
 
   // Close every connection and forget the match.

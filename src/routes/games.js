@@ -2,7 +2,9 @@
 // these only check who is asking and hand over. `ctx` is { request, env, params, user } (see router.js).
 
 import { requireAllowedOrigin } from "../cors.js";
+import { createGame } from "../db/games.js";
 import { getProfile } from "../db/profiles.js";
+import { upsertUser } from "../db/users.js";
 import { cleanCode, generateCode } from "../game/lobby.js";
 import { HttpError, json, readJson } from "../http.js";
 import { parseGameSettings, parseLang } from "../validate.js";
@@ -23,10 +25,15 @@ export async function create({ request, env, params, user }) {
   const settings = parseGameSettings(await readJson(request));
   const hostName = await sharedName(env, user);
 
-  // A code that is already in use refuses to be set up again, so just try another.
+  // A code that is already in use refuses to be set up again, so just try another. Once the match exists it gets
+  // its row in the games table (the Durable Object completes that row when the match ends).
+  const createdAt = Math.floor(Date.now() / 1000);
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = generateCode();
-    if (await matchFor(env, code).setup({ lang, settings, hostSub: user.sub, hostName })) return json({ code });
+    if (await matchFor(env, code).setup({ code, createdAt, lang, settings, hostSub: user.sub, hostName })) {
+      await createGame(env.DB, user, { code, lang, settings }, createdAt);
+      return json({ code });
+    }
   }
   throw new HttpError(503, "Could not create a match. Please try again.");
 }
@@ -39,6 +46,9 @@ export async function socket({ request, env, params, user }) {
   if (request.headers.get("Upgrade") !== "websocket") throw new HttpError(426, "Expected a WebSocket connection.");
   const code = cleanCode(params.code);
   if (!code) throw new HttpError(404, "There is no such match.");
+
+  // Whoever joins may turn out to be the guest, and the finished match's row points at the guest's user row.
+  await env.DB.batch([upsertUser(env.DB, user)]);
 
   // The Durable Object trusts these two headers, so they are always set here, replacing whatever the browser sent,
   // and the cookie is not passed on.

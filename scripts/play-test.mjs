@@ -105,9 +105,13 @@ async function post(path, who, body, origin = ORIGIN) {
   });
 }
 
-async function create(who, body = {}) {
+const codes = {}; // tag -> match code, so the database can be checked afterwards
+
+async function create(who, body = {}, tag) {
   const res = await post("/languages/fr/games", who, body);
-  return (await res.json()).code;
+  const { code } = await res.json();
+  if (tag) codes[tag] = code;
+  return code;
 }
 
 // A connected player: collects every message, and lets a test wait for the next one of a kind.
@@ -166,7 +170,7 @@ async function checks() {
   ok("creating from another site: 403", (await post("/languages/fr/games", host, {}, "https://evil.example")).status === 403);
   ok("a bad verb pool: 400", (await post("/languages/fr/games", host, { maxRank: 7 })).status === 400);
   ok("an unknown language: 404", (await post("/languages/xx/games", host, {})).status === 404);
-  const code = await create(host, { maxRank: 100 });
+  const code = await create(host, { maxRank: 100 }, "unplayed");
   ok("a match code is six safe characters", /^[A-HJKMNP-Z2-9]{6}$/.test(code), code);
   ok("the default pool works too", /^[A-HJKMNP-Z2-9]{6}$/.test(await create(host)));
 
@@ -193,7 +197,7 @@ async function checks() {
 async function leadWin() {
   const ok = scenario("A win by 5 ahead (also: too fast, too early, full match, reconnecting)");
   const [host, guest, third] = await Promise.all([player("lh"), player("lg"), player("lt")]);
-  const code = await create(host);
+  const code = await create(host, {}, "lead");
   const h = connect(code, host);
   await h.next("hello");
   const g = connect(code, guest);
@@ -245,7 +249,7 @@ async function leadWin() {
 async function timeWin() {
   const ok = scenario("A win on time (host 1, guest 0, wrong answers cost nothing)");
   const [host, guest] = await Promise.all([player("th"), player("tg")]);
-  const code = await create(host);
+  const code = await create(host, {}, "time");
   const h = connect(code, host);
   await h.next("hello");
   const g = connect(code, guest);
@@ -265,7 +269,7 @@ async function timeWin() {
 async function suddenDeath() {
   const ok = scenario("Level at 30 seconds: sudden death, next correct answer wins");
   const [host, guest] = await Promise.all([player("sh"), player("sg")]);
-  const code = await create(host);
+  const code = await create(host, {}, "sudden");
   const h = connect(code, host);
   await h.next("hello");
   const g = connect(code, guest);
@@ -289,7 +293,7 @@ async function suddenDeath() {
 async function drawByTimeOut() {
   const ok = scenario("Sudden death with nobody scoring is a draw (--long)");
   const [host, guest] = await Promise.all([player("dh"), player("dg")]);
-  const code = await create(host);
+  const code = await create(host, {}, "draw");
   const h = connect(code, host);
   await h.next("hello");
   const g = connect(code, guest);
@@ -300,12 +304,42 @@ async function drawByTimeOut() {
   ok("the guest sees a draw too", (await g.next("end")).result === "draw");
 }
 
+// What the matches left in the games table (read straight from the temporary database).
+async function recordedResults() {
+  const ok = scenario("Results are in the games table");
+  await sleep(1000); // the last write follows the last message by a moment
+  const query = spawnSync(
+    process.execPath,
+    [wranglerBin, "d1", "execute", "languages", "--local", "--persist-to", tmp, "--json", "--command",
+      "SELECT code, status, host_sub, guest_sub, host_correct, guest_correct, winner, reason, ended_at FROM games"],
+    { encoding: "utf8" },
+  );
+  if (query.status !== 0) return ok("could read the games table", false, query.stdout + query.stderr);
+  const rows = Object.fromEntries(JSON.parse(query.stdout)[0].results.map(r => [r.code, r]));
+  const game = tag => rows[codes[tag]] ?? {};
+  const same = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
+
+  const unplayed = game("unplayed");
+  ok("a match nobody joined is still open, with no guest", unplayed.status === "open" && unplayed.guest_sub === null && unplayed.host_sub === "host", JSON.stringify(unplayed));
+  const lead = game("lead");
+  ok("win by 5 ahead: host, 5-0, reason lead", same([lead.status, lead.host_sub, lead.guest_sub, lead.host_correct, lead.guest_correct, lead.winner, lead.reason], ["finished", "lh", "lg", 5, 0, "host", "lead"]) && lead.ended_at > 0, JSON.stringify(lead));
+  const time = game("time");
+  ok("win on time: host, 1-0, reason time", same([time.status, time.host_correct, time.guest_correct, time.winner, time.reason], ["finished", 1, 0, "host", "time"]), JSON.stringify(time));
+  const sudden = game("sudden");
+  ok("sudden death: the guest wins on the first correct answer, 2-1", same([sudden.status, sudden.host_correct, sudden.guest_correct, sudden.winner, sudden.reason], ["finished", 1, 2, "guest", "sudden_death"]), JSON.stringify(sudden));
+  if (LONG) {
+    const draw = game("draw");
+    ok("the draw: 0-0, winner draw", same([draw.status, draw.host_correct, draw.guest_correct, draw.winner, draw.reason], ["finished", 0, 0, "draw", "sudden_death"]), JSON.stringify(draw));
+  }
+}
+
 // ---------------------------------------------------------------- run
 let exitCode = 1;
 try {
   await startApi();
   await checks();
   await Promise.all([leadWin(), timeWin(), suddenDeath(), ...(LONG ? [drawByTimeOut()] : [])]);
+  await recordedResults();
 } catch (err) {
   failures++;
   console.log("\nThe run stopped early:", err.message);

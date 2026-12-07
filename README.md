@@ -39,6 +39,7 @@ src/
     answers.js    SQL for the answers log, imports and the scores totals
     scoreboard.js SQL for the boards (reads scores, never the log)
     profiles.js   SQL for display names
+    games.js      SQL for the 1v1 results (created open, completed or expired by the Durable Object)
     users.js      SQL for the users table
   auth.js         verifies the session cookie (JWT) against the auth service's JWKS
   cors.js         allowed-origin checks, CORS headers, preflight, CSRF origin check
@@ -48,7 +49,7 @@ src/
   http.js         json() / readJson() / HttpError
   config.js       constants: languages, piles, limits
 scripts/          rebuild-scores.sql (recompute totals from the log)
-migrations/       D1 schema (0001_init.sql)
+migrations/       D1 schema (0001_init.sql ... 0004_games.sql)
 test/             unit tests (npm test); test-helpers/d1.js runs the real SQL in memory
 wrangler.jsonc    Worker, D1 binding, routes and non-secret config
 ```
