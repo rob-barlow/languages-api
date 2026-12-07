@@ -1,0 +1,132 @@
+// The rules of the 1v1 verb race, with no Cloudflare, sockets or clocks of its own, so `node --test` can
+// exercise every case. The Durable Object (step 2) feeds it events and the current time, and stores the result.
+//
+// A match is a plain JSON object (so it can be kept in Durable Object storage):
+//   {
+//     phase:      'waiting' | 'playing' | 'sudden_death' | 'finished',
+//     cards:      [rank, ...]            the verbs, as popularity ranks, the same for both players
+//     startAt:    ms                     when the clock starts (after the countdown); null until then
+//     endsAt:     ms                     end of the 30 s race
+//     suddenEndsAt: ms                   end of sudden death (only once it has begun)
+//     players:    [P1, P2]               each { next, correct, lastAt }: next card index, correct count, last answer time
+//     winner:     1 | 2 | null           set when finished; null with a reason means a draw
+//     reason:     'lead' | 'time' | 'sudden_death' | null
+//   }
+// Players are numbered 1 (the host) and 2 (the guest) everywhere outside the `players` array, which is 0-based.
+//
+// Every function returns a new match and leaves its input alone. `applyAnswer` also returns an `error`
+// string when it refuses something (the match is then unchanged).
+
+import { GAME } from "../config.js";
+
+const newPlayer = () => ({ next: 0, correct: 0, lastAt: null });
+
+export function newMatch(cards) {
+  return {
+    phase: "waiting",
+    cards,
+    startAt: null,
+    endsAt: null,
+    suddenEndsAt: null,
+    players: [newPlayer(), newPlayer()],
+    winner: null,
+    reason: null,
+  };
+}
+
+// Both players are here: the clock starts after the countdown.
+export function startMatch(match, now) {
+  const startAt = now + GAME.COUNTDOWN_MS;
+  return { ...match, phase: "playing", startAt, endsAt: startAt + GAME.PLAY_MS };
+}
+
+// How many correct answers player `who` (1 or 2) is ahead by; negative when behind.
+export function lead(match, who) {
+  const [me, them] = who === 1 ? match.players : [match.players[1], match.players[0]];
+  return me.correct - them.correct;
+}
+
+// { you, them } correct counts from player `who`'s point of view.
+export function scoresFor(match, who) {
+  const [me, them] = who === 1 ? match.players : [match.players[1], match.players[0]];
+  return { you: me.correct, them: them.correct };
+}
+
+// 'win' | 'lose' | 'draw' for player `who`, or null while the match is still going.
+export function resultFor(match, who) {
+  if (match.phase !== "finished") return null;
+  if (match.winner === null) return "draw";
+  return match.winner === who ? "win" : "lose";
+}
+
+// When the Durable Object's alarm should next go off (ms), or null if nothing is due.
+export function nextDeadline(match) {
+  if (match.phase === "playing") return match.endsAt;
+  if (match.phase === "sudden_death") return match.suddenEndsAt;
+  return null;
+}
+
+const finish = (match, winner, reason) => ({ ...match, phase: "finished", winner, reason });
+
+// Player `who` (1 or 2) answered card number `n`, rightly or wrongly. Wrong answers and skips are the same
+// thing here: they move the player on and score nothing.
+// -> { match, error? }. When `error` is set, the answer was refused and `match` is unchanged.
+export function applyAnswer(match, who, { n, correct }, now) {
+  const refuse = error => ({ match, error });
+
+  if (match.phase !== "playing" && match.phase !== "sudden_death") return refuse("The match is not in progress.");
+  if (now < match.startAt) return refuse("The match has not started yet.");
+  const deadline = match.phase === "playing" ? match.endsAt : match.suddenEndsAt;
+  if (now > deadline) return refuse("Time is up.");
+
+  const me = match.players[who - 1];
+  if (n !== me.next) return refuse("That is not your next card.");
+  if (me.lastAt !== null && now - me.lastAt < GAME.MIN_ANSWER_GAP_MS) return refuse("Too fast.");
+
+  const players = match.players.map((p, i) =>
+    i === who - 1 ? { next: p.next + 1, correct: p.correct + (correct ? 1 : 0), lastAt: now } : p,
+  );
+  const updated = { ...match, players };
+
+  if (correct) {
+    if (match.phase === "sudden_death") return { match: finish(updated, who, "sudden_death") };
+    if (lead(updated, who) >= GAME.LEAD_TO_WIN) return { match: finish(updated, who, "lead") };
+  }
+  return { match: updated };
+}
+
+// The alarm went off. If the current phase has run out: the race ends (higher score wins, level goes to
+// sudden death) or sudden death ends (a draw). Called too early, or when nothing is due, it changes nothing.
+export function timeUp(match, now) {
+  if (match.phase === "playing" && now >= match.endsAt) {
+    const [a, b] = match.players;
+    if (a.correct !== b.correct) return finish(match, a.correct > b.correct ? 1 : 2, "time");
+    return { ...match, phase: "sudden_death", suddenEndsAt: match.endsAt + GAME.SUDDEN_DEATH_MS };
+  }
+  if (match.phase === "sudden_death" && now >= match.suddenEndsAt) return finish(match, null, "sudden_death");
+  return match;
+}
+
+// The cards for a match: GAME.CARD_COUNT verb ranks drawn from 1..pool. The pool is shuffled and dealt in order;
+// if more cards are needed than the pool holds (Top 100 needs 120), it is shuffled again and dealt on, never
+// repeating the verb that came just before. `random` returns a number in [0, 1) (inject one in tests).
+export function buildCards(pool, random = Math.random) {
+  const cards = [];
+  while (cards.length < GAME.CARD_COUNT) {
+    const deal = shuffled(pool, random);
+    // Between two shuffles the same verb could end one and start the next: swap it away.
+    if (cards.length > 0 && deal[0] === cards.at(-1)) [deal[0], deal[1]] = [deal[1], deal[0]];
+    cards.push(...deal);
+  }
+  return cards.slice(0, GAME.CARD_COUNT);
+}
+
+// A shuffled copy of the ranks 1..pool (Fisher-Yates).
+function shuffled(pool, random) {
+  const ranks = Array.from({ length: pool }, (_, i) => i + 1);
+  for (let i = ranks.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [ranks[i], ranks[j]] = [ranks[j], ranks[i]];
+  }
+  return ranks;
+}

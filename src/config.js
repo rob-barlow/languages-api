@@ -40,6 +40,18 @@ export const DISPLAY_NAME_PATTERN = /^[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)*$/u;
 export const MAX_IMPORTED_POINTS = 150000;
 export const MAX_IMPORT_REQUEST_POINTS = 5000000; // a request claiming more than this is rejected as nonsense
 
+// 1v1 verb race (decision 0007, spec versus-game.md). Times are in milliseconds.
+export const GAME = {
+  COUNTDOWN_MS: 3000, // "3, 2, 1" before the clock starts
+  PLAY_MS: 30000, // the race itself
+  SUDDEN_DEATH_MS: 30000, // if still level: next correct answer wins; nobody scores in this time = draw
+  LEAD_TO_WIN: 5, // being this many correct answers ahead ends the match at once
+  MIN_ANSWER_GAP_MS: 500, // a person cannot answer faster; also what makes CARD_COUNT enough
+  CARD_COUNT: 120, // (PLAY_MS + SUDDEN_DEATH_MS) / MIN_ANSWER_GAP_MS
+  POOLS: [100, 300, 1000], // the host picks how common the verbs are: ranks 1..pool
+  DEFAULT_POOL: 300,
+};
+
 // Name of the session cookie set by the auth service.
 export const SESSION_COOKIE = "session";
 
