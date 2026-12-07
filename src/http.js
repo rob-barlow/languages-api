@@ -3,10 +3,13 @@
 import { MAX_BODY_BYTES } from "./config.js";
 
 // Throw this anywhere to produce a clean JSON error response (see index.js).
+// `errors` is optional: a list of separate problems, when there is more than one to report
+// (the response then has both `error`, all of them joined, and `errors`, one entry each).
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, errors) {
     super(message);
     this.status = status;
+    this.errors = errors;
   }
 }
 

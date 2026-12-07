@@ -2,7 +2,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseLang, parseVerb, parsePile, parseImportBody, parseAnswerBody, parseBoardQuery, parseProfileBody, parseImportPoints } from "../src/validate.js";
+import { parseLang, parseVerb, parsePile, parseImportBody, parseAnswerBody, parseBoardQuery, parseProfileBody, parseImportPoints, displayNameProblems } from "../src/validate.js";
 import { HttpError } from "../src/http.js";
 
 const status = fn => {
@@ -101,4 +101,30 @@ test("import points: a whole number from 0 to 5,000,000", () => {
   assert.equal(parseImportPoints({ points: 0 }), 0);
   for (const points of [-1, 1.5, "100", null, 5000001]) assert.equal(status(() => parseImportPoints({ points })), 400);
   assert.equal(status(() => parseImportPoints(undefined)), 400);
+});
+
+test("display name problems: each one gets its own plain message, and several can be reported together", () => {
+  assert.deepEqual(displayNameProblems("Rob_B-2"), []);
+  assert.deepEqual(displayNameProblems(""), ["Display name is required."]);
+  assert.deepEqual(displayNameProblems("R"), ["Display name must be between 2 and 20 characters (yours is 1)."]);
+  assert.deepEqual(displayNameProblems("x".repeat(21)), ["Display name must be between 2 and 20 characters (yours is 21)."]);
+  assert.deepEqual(displayNameProblems("Rob!"), ["Display name can't contain !. The only special characters allowed are underscores (_) and dashes (-)."]);
+  assert.deepEqual(displayNameProblems("Rob  B"), ["Display name can't have two spaces in a row."]);
+  // too long AND a special character: both are reported, bad characters listed once each
+  const both = displayNameProblems("<b>" + "x".repeat(20) + "<");
+  assert.equal(both.length, 2);
+  assert.match(both[0], /between 2 and 20/);
+  assert.match(both[1], /can't contain < >/);
+});
+
+test("profile: the error carries every problem, not just the first", () => {
+  try {
+    parseProfileBody({ displayName: "a@", public: true }); // only 2 chars long, so just the character problem
+    assert.fail("expected an HttpError");
+  } catch (e) {
+    assert.ok(e instanceof HttpError);
+    assert.equal(e.status, 400);
+    assert.deepEqual(e.errors, ["Display name can't contain @. The only special characters allowed are underscores (_) and dashes (-)."]);
+    assert.equal(e.message, e.errors.join(" "));
+  }
 });

@@ -91,7 +91,7 @@ caller (rank is `null` when not listed). Names are 2-20 letters, digits, spaces,
 The board reads the `scores` table; if it ever disagrees with the log, `npm run db:rebuild-scores:local|remote`
 rebuilds it from `answers`.
 
-Status codes: `400` invalid input, `401` not signed in, `403` origin not allowed, `404` unknown
+Status codes: `400` invalid input (the body has `error`, and `errors` listing each problem when there are several), `401` not signed in, `403` origin not allowed, `404` unknown
 language or route, `405` wrong method, `413` body too large, `415` not JSON, `409` name taken or points already imported, `429` too many answers.
 
 ## Data model

@@ -38,7 +38,7 @@ export default {
       response = await handle(request, env);
     } catch (err) {
       if (err instanceof HttpError) {
-        response = json({ error: err.message }, err.status);
+        response = json({ error: err.message, ...(err.errors && { errors: err.errors }) }, err.status);
       } else {
         console.error(err); // visible in `wrangler tail` / the dashboard logs
         response = json({ error: "Internal error." }, 500);

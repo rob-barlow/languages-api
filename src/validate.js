@@ -79,10 +79,29 @@ export function parseProfileBody(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Body must be a JSON object.");
   if (typeof body.public !== "boolean") throw new HttpError(400, "public must be true or false.");
   const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
-  if (displayName.length < DISPLAY_NAME_MIN || displayName.length > DISPLAY_NAME_MAX || !DISPLAY_NAME_PATTERN.test(displayName)) {
-    throw new HttpError(400, `displayName must be ${DISPLAY_NAME_MIN}-${DISPLAY_NAME_MAX} characters: letters, digits, spaces, "_" or "-".`);
-  }
+  const problems = displayNameProblems(displayName);
+  if (problems.length > 0) throw new HttpError(400, problems.join(" "), problems);
   return { displayName, public: body.public };
+}
+
+// Everything wrong with a (trimmed) display name, one sentence each, so a person can fix it all in one go.
+// Empty list = fine. These are shown to people, so they are written in plain words.
+export function displayNameProblems(name) {
+  if (name.length === 0) return ["Display name is required."];
+
+  const problems = [];
+  if (name.length < DISPLAY_NAME_MIN || name.length > DISPLAY_NAME_MAX) {
+    problems.push(`Display name must be between ${DISPLAY_NAME_MIN} and ${DISPLAY_NAME_MAX} characters (yours is ${name.length}).`);
+  }
+
+  const badCharacters = [...new Set([...name].filter(char => !/[\p{L}\p{N}_ -]/u.test(char)))];
+  if (badCharacters.length > 0) {
+    const shown = badCharacters.slice(0, 5).join(" ");
+    problems.push(`Display name can't contain ${shown}. The only special characters allowed are underscores (_) and dashes (-).`);
+  } else if (!DISPLAY_NAME_PATTERN.test(name)) {
+    problems.push("Display name can't have two spaces in a row.");
+  }
+  return problems;
 }
 
 // Body for POST /answers/import: { points } (a whole number; the cap is applied by the caller).
