@@ -81,7 +81,8 @@ piles win: only verbs the user has no pile for are added. Send verbs in the URL 
 
 **Points.** `POST .../answers` logs one answer; the server decides the points (100 for a correct meaning
 into English, 150 out of English, 100 for conjugation, 0 for wrong answers) and never trusts a score from the
-client. `mode` is `meaning` (needs `dir`: `fr-en` or `en-fr`) or `conj` (needs `tense`). Limits: 30 answers a
+client. The same card pays in full for its first 3 correct answers each UTC day, then 10%; the reply's
+`awarded` says what was actually paid. `mode` is `meaning` (needs `dir`: `fr-en` or `en-fr`) or `conj` (needs `tense`). Limits: 30 answers a
 minute and 1,000 a day (`429`). Weeks run Monday 00:00 UTC. Design and decisions:
 [language-learning-apps/docs/specs/scoreboard.md](../language-learning-apps/docs/specs/scoreboard.md).
 

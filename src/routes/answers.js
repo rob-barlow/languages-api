@@ -2,7 +2,7 @@
 
 import { HttpError, json, readJson } from "../http.js";
 import { MAX_IMPORTED_POINTS } from "../config.js";
-import { limitMessage, pointsFor } from "../points.js";
+import { applyDailyCardCap, limitMessage, pointsFor } from "../points.js";
 import { parseAnswerBody, parseImportPoints, parseLang } from "../validate.js";
 import * as answers from "../db/answers.js";
 
@@ -18,7 +18,8 @@ export async function record({ request, env, params, user }) {
   const message = limitMessage(await answers.countRecent(env.DB, user.sub, now));
   if (message) throw new HttpError(429, message);
 
-  const awarded = pointsFor(answer);
+  let awarded = pointsFor(answer);
+  if (awarded > 0) awarded = applyDailyCardCap(awarded, await answers.countCardToday(env.DB, user.sub, lang, answer, now));
   const total = await answers.recordAnswer(env.DB, user, lang, answer, awarded, now);
   return json({ awarded, total });
 }

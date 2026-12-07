@@ -18,6 +18,21 @@ export async function countRecent(db, sub, now) {
   return { lastMinute: row.lastMinute, today: row.today };
 }
 
+// How many correct answers this user has already given to this same card since 00:00 UTC today (for the
+// per-card cap). `IS` rather than `=` because dir or tense is NULL for the mode they do not apply to.
+// Two answers arriving at the very same moment can both see the same count; the daily limit bounds that.
+export async function countCardToday(db, sub, lang, answer, now) {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM answers
+       WHERE user_sub = ?1 AND lang = ?2 AND verb = ?3 AND mode = ?4 AND dir IS ?5 AND tense IS ?6
+         AND correct = 1 AND source = 'answer' AND created_at >= ?7`,
+    )
+    .bind(sub, lang, answer.verb, answer.mode, answer.dir, answer.tense, dayStart(now))
+    .first();
+  return row.n;
+}
+
 // Logs one answer worth `points` and adds them to the user's totals. Returns the new all-time total
 // for this language. Answers worth 0 are logged but leave the totals alone.
 export async function recordAnswer(db, user, lang, answer, points, now) {

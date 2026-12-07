@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dayStart, limitMessage, pointsFor, weekStart } from "../src/points.js";
+import { applyDailyCardCap, dayStart, limitMessage, pointsFor, weekStart } from "../src/points.js";
 
 test("points: 100 for a meaning into English, 150 out of English, 100 for conjugation", () => {
   assert.equal(pointsFor({ mode: "meaning", dir: "fr-en", correct: true }), 100);
@@ -11,6 +11,13 @@ test("points: 100 for a meaning into English, 150 out of English, 100 for conjug
 test("points: wrong answers earn nothing", () => {
   assert.equal(pointsFor({ mode: "meaning", dir: "en-fr", correct: false }), 0);
   assert.equal(pointsFor({ mode: "conj", dir: null, correct: false }), 0);
+});
+
+test("daily card cap: full points for the first 3 correct answers, 10% after", () => {
+  for (const times of [0, 1, 2]) assert.equal(applyDailyCardCap(150, times), 150);
+  assert.equal(applyDailyCardCap(150, 3), 15);
+  assert.equal(applyDailyCardCap(100, 3), 10);
+  assert.equal(applyDailyCardCap(100, 50), 10);
 });
 
 const utc = iso => Date.parse(iso) / 1000;

@@ -2,7 +2,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { countRecent, getScore, recordAnswer } from "../src/db/answers.js";
+import { countCardToday, countRecent, getScore, recordAnswer } from "../src/db/answers.js";
 import { createTestDb } from "../test-helpers/d1.js";
 import { weekStart } from "../src/points.js";
 
@@ -59,6 +59,24 @@ test("countRecent counts the last minute and today", async () => {
   await recordAnswer(db, user, "fr", meaning, 100, NOW - 10);
   assert.deepEqual(await countRecent(db, "u1", NOW), { lastMinute: 2, today: 3 });
   assert.deepEqual(await countRecent(db, "u2", NOW), { lastMinute: 0, today: 0 });
+});
+
+test("countCardToday counts only today's correct answers to that exact card", async () => {
+  const db = createTestDb();
+  const conj = { verb: "être", mode: "conj", dir: null, tense: "presente", correct: true };
+  await recordAnswer(db, user, "fr", meaning, 100, NOW - 60);
+  await recordAnswer(db, user, "fr", meaning, 100, NOW - 50);
+  await recordAnswer(db, user, "fr", { ...meaning, correct: false }, 0, NOW - 40); // wrong: not counted
+  await recordAnswer(db, user, "fr", { ...meaning, dir: "en-fr" }, 150, NOW - 30); // other direction
+  await recordAnswer(db, user, "fr", conj, 100, NOW - 20);
+  await recordAnswer(db, user, "fr", meaning, 100, NOW - 86400); // yesterday (before 00:00 UTC): not counted
+  await recordAnswer(db, user, "es", meaning, 100, NOW - 10); // other language
+  await recordAnswer(db, { sub: "u2", name: "Ann", picture: null }, "fr", meaning, 100, NOW - 10); // other user
+
+  assert.equal(await countCardToday(db, "u1", "fr", meaning, NOW), 2);
+  assert.equal(await countCardToday(db, "u1", "fr", { ...meaning, dir: "en-fr" }, NOW), 1);
+  assert.equal(await countCardToday(db, "u1", "fr", conj, NOW), 1); // NULL dir matches NULL dir
+  assert.equal(await countCardToday(db, "u1", "fr", { ...conj, tense: "futur" }, NOW), 0);
 });
 
 test("a failed batch leaves nothing half-written", async () => {

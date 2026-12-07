@@ -21,6 +21,12 @@ export const TENSE_PATTERN = /^[a-z_]{1,32}$/;
 export const MAX_ANSWERS_PER_MINUTE = 30;
 export const MAX_ANSWERS_PER_DAY = 1000;
 
+// Per-card daily cap (decisions 0001 and 0004): within one UTC day, the same card (verb + mode + dir + tense) pays
+// full points for its first FULL_PAYS correct answers, then only REDUCED_PERCENT of them. This stops one card
+// being ground over and over, without ever punishing a player.
+export const FULL_PAYS_PER_CARD_PER_DAY = 3;
+export const REDUCED_PERCENT = 10;
+
 // Scoreboard and profiles.
 export const SCOREBOARD_SIZE = 50;
 export const PERIODS = ["all", "week"];
