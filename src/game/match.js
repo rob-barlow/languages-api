@@ -1,0 +1,172 @@
+// The Durable Object: one instance per match, reached by the match's code. It owns the sockets, the storage and the
+// alarm; every decision about the race itself is made by rules.js, and every message is built by messages.js.
+//
+// It uses the WebSocket Hibernation API: between messages the object can be evicted from memory, and everything it
+// needs is rebuilt from storage (the match) and from the open sockets (who is connected).
+//
+// Reading order: setup() -> fetch() (someone connects) -> webSocketMessage() (an answer) -> alarm() (time passes).
+
+import { DurableObject } from "cloudflare:workers";
+import { bothSeated, join } from "./lobby.js";
+import * as messages from "./messages.js";
+import { applyAnswer, buildCards, newMatch, nextDeadline, startMatch, timeUp } from "./rules.js";
+
+const EXPIRES_AFTER_MS = 10 * 60 * 1000; // a match nobody joins is thrown away after this
+const CLEAN_UP_AFTER_MS = 60 * 1000; // a finished match stays this long (so a refresh still shows the result)
+
+export class Match extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    // Browsers can send "ping" now and then to keep the connection alive; this answers without waking us up.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  // Called by the create endpoint. -> false if this code is already taken by an existing match.
+  async setup({ lang, settings, hostSub, hostName }) {
+    if (await this.ctx.storage.get("state")) return false;
+    await this.save({
+      lang,
+      settings,
+      subs: [hostSub, null],
+      names: [hostName, null],
+      match: newMatch(buildCards(settings.maxRank)),
+      expiresAt: Date.now() + EXPIRES_AFTER_MS,
+      cleanupAt: null,
+    });
+    return true;
+  }
+
+  // A browser opens the WebSocket. The Worker has already checked who they are and set X-Player-Sub / X-Player-Name
+  // (overwriting anything the browser sent), so those headers can be trusted.
+  async fetch(request) {
+    if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket.", { status: 426 });
+    const sub = request.headers.get("X-Player-Sub");
+    const name = decodeURIComponent(request.headers.get("X-Player-Name") || "") || null;
+
+    const { 0: client, 1: server } = new WebSocketPair();
+    const state = await this.load();
+    if (!state) return this.turnAway(client, server, "There is no such match.");
+
+    const joining = join(state, sub, name);
+    if (joining.error) return this.turnAway(client, server, joining.error);
+    const { seat } = joining;
+
+    this.ctx.acceptWebSocket(server, [String(seat)]);
+    server.serializeAttachment({ seat });
+    // The same player opening a second tab or refreshing takes over; the old connection is closed.
+    for (const old of this.ctx.getWebSockets(String(seat))) if (old !== server) old.close(4000, "Opened somewhere else.");
+
+    let current = joining.state;
+    if (joining.claimed || current.names !== state.names) await this.save(current);
+    server.send(JSON.stringify(messages.hello(current, seat, Date.now())));
+    if (joining.claimed) this.tell(1, () => messages.joined(current));
+
+    // Both seated and both connected: the clock starts (after the countdown).
+    if (current.match.phase === "waiting" && bothSeated(current) && this.connected(1) && this.connected(2)) {
+      current = { ...current, match: startMatch(current.match, Date.now()) };
+      await this.save(current);
+      this.tellBoth(() => messages.start(current.match, Date.now()));
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // The browser sent something. The only message is an answer: { type: 'answer', n, correct }.
+  async webSocketMessage(ws, text) {
+    if (typeof text !== "string") return;
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return ws.send(JSON.stringify(messages.error("Messages must be JSON.")));
+    }
+    if (data?.type !== "answer" || !Number.isInteger(data.n) || typeof data.correct !== "boolean") {
+      return ws.send(JSON.stringify(messages.error("Unknown message.")));
+    }
+
+    const state = await this.load();
+    if (!state) return;
+    const { seat } = ws.deserializeAttachment();
+    const { match, error } = applyAnswer(state.match, seat, data, Date.now());
+    if (error) return ws.send(JSON.stringify(messages.error(error)));
+
+    const next = { ...state, match, cleanupAt: match.phase === "finished" ? Date.now() + CLEAN_UP_AFTER_MS : null };
+    await this.save(next);
+    this.tell(1, () => messages.score(match, 1));
+    this.tell(2, () => messages.score(match, 2));
+    if (match.phase === "finished") this.announceEnd(match);
+  }
+
+  // Time has passed: the race, or sudden death, or the waiting, or the post-match wait may be over.
+  async alarm() {
+    const state = await this.load();
+    if (!state) return;
+    const now = Date.now();
+    const { match } = state;
+
+    if (match.phase === "finished") {
+      if (state.cleanupAt !== null && now >= state.cleanupAt) return this.cleanUp("The match is over.");
+    } else if (match.phase === "waiting") {
+      if (now >= state.expiresAt) return this.cleanUp("Nobody joined this match, so it expired.");
+    } else {
+      const after = timeUp(match, now);
+      if (after !== match) {
+        const next = { ...state, match: after, cleanupAt: after.phase === "finished" ? now + CLEAN_UP_AFTER_MS : null };
+        await this.save(next);
+        if (after.phase === "sudden_death") this.tellBoth(() => messages.overtime(after, now));
+        if (after.phase === "finished") this.announceEnd(after);
+        return;
+      }
+    }
+    await this.save(state); // not due yet: set the alarm again
+  }
+
+  // ---- helpers ----
+
+  load() {
+    return this.ctx.storage.get("state");
+  }
+
+  // Saves the state and points the alarm at whatever is due next.
+  async save(state) {
+    await this.ctx.storage.put("state", state);
+    const due = state.cleanupAt ?? nextDeadline(state.match) ?? state.expiresAt;
+    await this.ctx.storage.setAlarm(due);
+  }
+
+  // Close every connection and forget the match.
+  async cleanUp(why) {
+    for (const ws of this.ctx.getWebSockets()) {
+      ws.send(JSON.stringify(messages.error(why)));
+      ws.close(1000, why);
+    }
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+
+  // Accepts the socket just long enough to say why the person cannot play, then closes it.
+  turnAway(client, server, why) {
+    server.accept();
+    server.send(JSON.stringify(messages.error(why)));
+    server.close(4003, why);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  connected(seat) {
+    return this.ctx.getWebSockets(String(seat)).length > 0;
+  }
+
+  // Sends the message `make()` builds to every connection of one seat (a player may have two tabs open).
+  tell(seat, make) {
+    for (const ws of this.ctx.getWebSockets(String(seat))) ws.send(JSON.stringify(make()));
+  }
+
+  tellBoth(make) {
+    this.tell(1, make);
+    this.tell(2, make);
+  }
+
+  announceEnd(match) {
+    this.tell(1, () => messages.end(match, 1));
+    this.tell(2, () => messages.end(match, 2));
+  }
+}

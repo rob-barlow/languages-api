@@ -2,7 +2,7 @@
 
 import {
   LANGS, PILES, VERB_PATTERN, MAX_IMPORT_ENTRIES, MODES, DIRS, TENSE_PATTERN, PERIODS,
-  DISPLAY_NAME_MIN, DISPLAY_NAME_MAX, DISPLAY_NAME_PATTERN, MAX_IMPORT_REQUEST_POINTS,
+  DISPLAY_NAME_MIN, DISPLAY_NAME_MAX, DISPLAY_NAME_PATTERN, MAX_IMPORT_REQUEST_POINTS, GAME,
 } from "./config.js";
 import { HttpError } from "./http.js";
 
@@ -102,6 +102,14 @@ export function displayNameProblems(name) {
     problems.push("Display name can't have two spaces in a row.");
   }
   return problems;
+}
+
+// Body for POST /languages/:lang/games: { maxRank? } (how common the verbs are: 100, 300 or 1000; default 300).
+export function parseGameSettings(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Body must be a JSON object.");
+  const maxRank = body.maxRank ?? GAME.DEFAULT_POOL;
+  if (!GAME.POOLS.includes(maxRank)) throw new HttpError(400, `maxRank must be one of: ${GAME.POOLS.join(", ")}.`);
+  return { maxRank };
 }
 
 // Body for POST /answers/import: { points } (a whole number; the cap is applied by the caller).

@@ -22,6 +22,11 @@
 			"migrations_dir": "migrations"
 		}
 	],
+	// One Durable Object per 1v1 match (src/game/match.js). The migration registers the class, SQLite-backed.
+	"durable_objects": {
+		"bindings": [{ "name": "MATCH", "class_name": "Match" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Match"] }],
 	// Production values. Local dev overrides both in .dev.vars (see .dev.vars.example).
 	"vars": {
 		// The auth service. Its public key verifies session cookies, and its origin is the expected issuer.

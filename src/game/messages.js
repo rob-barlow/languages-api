@@ -1,0 +1,53 @@
+// The JSON messages the server sends to a player's browser (spec: versus-game.md, "WebSocket messages").
+// Pure functions of the stored state, so they are easy to test. `seat` is 1 (host) or 2 (guest).
+
+import { resultFor, scoresFor } from "./rules.js";
+
+// Both names, "Player 1" / "Player 2" when someone shares none; null for a guest seat nobody has taken yet.
+export function displayNames(state) {
+  return [state.names[0] ?? "Player 1", state.subs[1] === null ? null : (state.names[1] ?? "Player 2")];
+}
+
+export const error = message => ({ type: "error", message });
+
+export const joined = state => ({ type: "joined", names: displayNames(state) });
+
+// The clock fields every browser needs once a match is under way. `serverNow` lets it work out how far its own
+// clock is from ours; the browser's timer is only a display, the server decides when things end.
+function clock(match, now) {
+  return {
+    cards: match.cards,
+    startAt: match.startAt,
+    endsAt: match.endsAt,
+    ...(match.suddenEndsAt !== null && { suddenEndsAt: match.suddenEndsAt }),
+    serverNow: now,
+  };
+}
+
+export const start = (match, now) => ({ type: "start", ...clock(match, now) });
+
+export const score = (match, seat) => ({ type: "score", ...scoresFor(match, seat) });
+
+export const overtime = (match, now) => ({ type: "overtime", endsAt: match.suddenEndsAt, serverNow: now });
+
+export const end = (match, seat) => ({
+  type: "end",
+  result: resultFor(match, seat),
+  reason: match.reason,
+  ...scoresFor(match, seat),
+});
+
+// Sent when a socket connects, and again on every reconnect: everything needed to catch up from nothing.
+// `next` is the index of the card this player should answer next.
+export function hello(state, seat, now) {
+  const { match } = state;
+  const message = { type: "hello", you: seat, phase: match.phase, settings: state.settings, names: displayNames(state) };
+  if (match.phase === "waiting") return message;
+  return {
+    ...message,
+    ...clock(match, now),
+    next: match.players[seat - 1].next,
+    scores: scoresFor(match, seat), // nested: `you` at the top level is the seat number
+    ...(match.phase === "finished" && { result: resultFor(match, seat), reason: match.reason }),
+  };
+}

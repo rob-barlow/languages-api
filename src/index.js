@@ -11,6 +11,9 @@ import { corsHeaders, preflight, requireAllowedOrigin } from "./cors.js";
 import { HttpError, json } from "./http.js";
 import { matchRoute } from "./router.js";
 
+// Cloudflare finds the Durable Object class through the Worker's exports.
+export { Match } from "./game/match.js";
+
 const READ_METHODS = ["GET", "HEAD"];
 
 async function handle(request, env) {
@@ -44,6 +47,10 @@ export default {
         response = json({ error: "Internal error." }, 500);
       }
     }
+
+    // A WebSocket upgrade (101) comes straight from the Durable Object and its headers cannot be changed; CORS
+    // does not apply to WebSockets anyway (the Origin was checked in routes/games.js).
+    if (response.status === 101) return response;
 
     for (const [name, value] of Object.entries(corsHeaders(env, request.headers.get("Origin")))) {
       response.headers.set(name, value);

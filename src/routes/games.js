@@ -1,0 +1,50 @@
+// Handlers for the 1v1 race. The match itself lives in the `Match` Durable Object (game/match.js);
+// these only check who is asking and hand over. `ctx` is { request, env, params, user } (see router.js).
+
+import { requireAllowedOrigin } from "../cors.js";
+import { getProfile } from "../db/profiles.js";
+import { cleanCode, generateCode } from "../game/lobby.js";
+import { HttpError, json, readJson } from "../http.js";
+import { parseGameSettings, parseLang } from "../validate.js";
+
+const matchFor = (env, code) => env.MATCH.get(env.MATCH.idFromName(code));
+
+// The name other players see: the scoreboard display name, but only if the player chose to share it
+// (decision 0003). Never the account name or email.
+async function sharedName(env, user) {
+  const profile = await getProfile(env.DB, user.sub);
+  return profile.public ? profile.displayName : null;
+}
+
+// POST /languages/:lang/games   body { maxRank? }  ->  { code }
+// Creates a match with the caller as host. Share the code (inside a link) with the opponent.
+export async function create({ request, env, params, user }) {
+  const lang = parseLang(params.lang);
+  const settings = parseGameSettings(await readJson(request));
+  const hostName = await sharedName(env, user);
+
+  // A code that is already in use refuses to be set up again, so just try another.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = generateCode();
+    if (await matchFor(env, code).setup({ lang, settings, hostSub: user.sub, hostName })) return json({ code });
+  }
+  throw new HttpError(503, "Could not create a match. Please try again.");
+}
+
+// GET /games/:code/ws   (a WebSocket upgrade)
+// WebSockets are not covered by CORS, and the session cookie goes along with any page on the parent domain, so the
+// Origin header is checked here before anything is opened (otherwise another site could play as a visitor).
+export async function socket({ request, env, params, user }) {
+  requireAllowedOrigin(env, request);
+  if (request.headers.get("Upgrade") !== "websocket") throw new HttpError(426, "Expected a WebSocket connection.");
+  const code = cleanCode(params.code);
+  if (!code) throw new HttpError(404, "There is no such match.");
+
+  // The Durable Object trusts these two headers, so they are always set here, replacing whatever the browser sent,
+  // and the cookie is not passed on.
+  const headers = new Headers(request.headers);
+  headers.delete("Cookie");
+  headers.set("X-Player-Sub", user.sub);
+  headers.set("X-Player-Name", encodeURIComponent((await sharedName(env, user)) ?? ""));
+  return matchFor(env, code).fetch(new Request(request, { headers }));
+}

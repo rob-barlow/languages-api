@@ -42,6 +42,7 @@ src/
     users.js      SQL for the users table
   auth.js         verifies the session cookie (JWT) against the auth service's JWKS
   cors.js         allowed-origin checks, CORS headers, preflight, CSRF origin check
+  game/           the 1v1 race: rules.js, lobby.js, messages.js (pure) and match.js (the Durable Object)
   points.js       pure rules: points per answer, week/day boundaries, answer limits
   validate.js     input validation (pure functions, unit tested)
   http.js         json() / readJson() / HttpError
@@ -72,6 +73,8 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | `GET` | `/languages/:lang/score` | | `{ total, week }` (this user's points) |
 | `POST` | `/languages/:lang/answers/import` | `{ points }` | `{ imported, total }`. One-off, capped at 150,000, all-time only; `409` if already done |
 | `GET` | `/scoreboard?lang=fr\|it\|es\|all&period=all\|week` | | `{ entries: [{ rank, name, points, you }], you }`. **Public** (works signed out) |
+| `POST` | `/languages/:lang/games` | `{ maxRank?: 100 \| 300 \| 1000 }` | `{ code }`: a new 1v1 match, caller is the host |
+| `GET` | `/games/:code/ws` | | WebSocket upgrade into the match (see below) |
 | `GET` | `/me/profile` | | `{ displayName, public }` |
 | `PUT` | `/me/profile` | `{ displayName, public }` | the saved profile; `409` if the name is taken |
 
@@ -91,6 +94,12 @@ The response never contains account names, emails or ids. `you` is `{ points, ra
 caller (rank is `null` when not listed). Names are 2-20 letters, digits, spaces, `_` or `-`, unique ignoring case.
 The board reads the `scores` table; if it ever disagrees with the log, `npm run db:rebuild-scores:local|remote`
 rebuilds it from `answers`.
+
+**1v1 race.** One `Match` Durable Object per match (`src/game/match.js`), reached by its code over a WebSocket.
+The rules are pure functions in `src/game/rules.js`; the message formats are in the spec. The socket checks the session
+cookie and the `Origin` header (WebSockets are not covered by CORS). Try it with `npm run test:game`: it starts this
+Worker against a fake auth service and plays whole matches (about 40 seconds; add `-- --long` for the draw case).
+Spec: [language-learning-apps/docs/specs/versus-game.md](../language-learning-apps/docs/specs/versus-game.md).
 
 Status codes: `400` invalid input (the body has `error`, and `errors` listing each problem when there are several), `401` not signed in, `403` origin not allowed, `404` unknown
 language or route, `405` wrong method, `413` body too large, `415` not JSON, `409` name taken or points already imported, `429` too many answers.

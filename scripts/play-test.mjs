@@ -1,0 +1,318 @@
+// Plays real 1v1 matches against the real Durable Object running under `wrangler dev`. Not part of `npm test`
+// (it takes about 40 seconds, because the matches really last 30 seconds).
+//
+//   npm run test:game            the usual scenarios
+//   npm run test:game -- --long  also the draw by sudden-death time-out (about 65 seconds)
+//
+// How it works without the real sign-in service: it starts a tiny fake "auth" server that publishes a test public key,
+// starts the API pointed at it, and signs session cookies with the matching private key, exactly as the real auth
+// service does. A temporary database is used, so nothing local is touched. Needs a free port 8798 and 8799.
+
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { SignJWT, exportJWK, generateKeyPair } from "jose";
+import WebSocket from "ws";
+
+const LONG = process.argv.includes("--long");
+const API_PORT = 8798;
+const AUTH_PORT = 8799;
+const API = `http://localhost:${API_PORT}`;
+const WS_URL = `ws://localhost:${API_PORT}`;
+const AUTH_URL = `http://localhost:${AUTH_PORT}`;
+const ORIGIN = "http://localhost:5173"; // any localhost origin is allowed by ALLOWED_HOSTS=localhost
+const wranglerBin = fileURLToPath(new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url));
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// ---------------------------------------------------------------- the fake auth service and session cookies
+const { publicKey, privateKey } = await generateKeyPair("ES256");
+const jwk = { ...(await exportJWK(publicKey)), kid: "test", alg: "ES256", use: "sig" };
+const authServer = http
+  .createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ keys: [jwk] })); // the only thing the API asks of it
+  })
+  .listen(AUTH_PORT);
+
+async function player(sub, name = null) {
+  const token = await new SignJWT({ use: "session", name })
+    .setProtectedHeader({ alg: "ES256", kid: "test" })
+    .setSubject(sub)
+    .setIssuer(AUTH_URL)
+    .setExpirationTime("1h")
+    .sign(privateKey);
+  return { sub, cookie: `session=${token}` };
+}
+
+// ---------------------------------------------------------------- start the API
+const tmp = mkdtempSync(path.join(os.tmpdir(), "play-test-"));
+let wrangler;
+function stopEverything() {
+  if (wrangler?.pid) {
+    if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(wrangler.pid), "/T", "/F"]);
+    else wrangler.kill();
+  }
+  authServer.close();
+  try {
+    rmSync(tmp, { recursive: true, force: true });
+  } catch {} // Windows may still hold a file for a moment; the temp folder is harmless
+}
+
+async function startApi() {
+  const node = process.execPath;
+  const migrate = spawnSync(node, [wranglerBin, "d1", "migrations", "apply", "languages", "--local", "--persist-to", tmp], {
+    encoding: "utf8", input: "y\n",
+  });
+  if (migrate.status !== 0) throw new Error("Could not prepare the temporary database:\n" + migrate.stdout + migrate.stderr);
+
+  let log = "";
+  wrangler = spawn(
+    node,
+    [wranglerBin, "dev", "--port", String(API_PORT), "--persist-to", tmp, "--var", `AUTH_URL:${AUTH_URL}`, "--var", "ALLOWED_HOSTS:localhost"],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  wrangler.stdout.on("data", d => (log += d));
+  wrangler.stderr.on("data", d => (log += d));
+  for (let i = 0; i < 120; i++) {
+    try {
+      if ((await fetch(`${API}/health`)).ok) return;
+    } catch {}
+    await sleep(500);
+  }
+  throw new Error("The API did not start:\n" + log);
+}
+
+// ---------------------------------------------------------------- tiny test kit
+const results = [];
+let failures = 0;
+function scenario(name) {
+  const lines = [];
+  results.push({ name, lines });
+  return (what, ok, detail = "") => {
+    if (!ok) failures++;
+    lines.push(`  ${ok ? "PASS" : "FAIL"} ${what}${ok ? "" : "  -> " + detail}`);
+  };
+}
+
+async function post(path, who, body, origin = ORIGIN) {
+  return fetch(API + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(origin && { Origin: origin }), ...(who && { Cookie: who.cookie }) },
+    body: JSON.stringify(body ?? {}),
+  });
+}
+
+async function create(who, body = {}) {
+  const res = await post("/languages/fr/games", who, body);
+  return (await res.json()).code;
+}
+
+// A connected player: collects every message, and lets a test wait for the next one of a kind.
+function connect(code, who, { origin = ORIGIN } = {}) {
+  const ws = new WebSocket(`${WS_URL}/games/${code}/ws`, { headers: { Cookie: who.cookie, Origin: origin } });
+  const inbox = [];
+  const client = {
+    inbox,
+    closed: null,
+    send: message => ws.send(JSON.stringify(message)),
+    // The next not-yet-read message of this type (or throws after `ms`).
+    async next(type, ms = 6000) {
+      const until = Date.now() + ms;
+      while (Date.now() < until) {
+        const i = inbox.findIndex(m => m.type === type);
+        if (i >= 0) return inbox.splice(i, 1)[0];
+        await sleep(15);
+      }
+      throw new Error(`no "${type}" message within ${ms} ms; got ${JSON.stringify(inbox.map(m => m.type))}`);
+    },
+    async untilClosed(ms = 3000) {
+      const until = Date.now() + ms;
+      while (!client.closed && Date.now() < until) await sleep(15);
+      return client.closed;
+    },
+    close: () => ws.close(),
+  };
+  ws.on("message", data => inbox.push({ ...JSON.parse(data), at: Date.now() }));
+  ws.on("close", (code, reason) => (client.closed = { code, reason: reason.toString() }));
+  ws.on("error", () => {});
+  return client;
+}
+
+// Handshakes that the server refuses outright (401 / 403) never become WebSockets; report their status.
+function refusedStatus(code, who, origin) {
+  return new Promise(resolve => {
+    const headers = { ...(who && { Cookie: who.cookie }), ...(origin && { Origin: origin }) };
+    const ws = new WebSocket(`${WS_URL}/games/${code}/ws`, { headers });
+    ws.on("unexpected-response", (req, res) => resolve(res.statusCode));
+    ws.on("open", () => resolve("opened"));
+    ws.on("error", () => {});
+  });
+}
+
+// Waits until the match's clock starts (the `start` message carries the server's times).
+const untilStart = start => sleep(Math.max(0, start.startAt - start.serverNow - (Date.now() - start.at)) + 80);
+const untilTime = (start, offsetMs) => sleep(Math.max(0, start.endsAt + offsetMs - start.serverNow - (Date.now() - start.at)));
+const answer = (client, n, correct) => client.send({ type: "answer", n, correct });
+
+// ---------------------------------------------------------------- scenarios
+async function checks() {
+  const ok = scenario("Who may create and join");
+  const [host, guest, third] = await Promise.all([player("host"), player("guest"), player("third")]);
+
+  ok("creating without signing in: 401", (await post("/languages/fr/games", null, {})).status === 401);
+  ok("creating from another site: 403", (await post("/languages/fr/games", host, {}, "https://evil.example")).status === 403);
+  ok("a bad verb pool: 400", (await post("/languages/fr/games", host, { maxRank: 7 })).status === 400);
+  ok("an unknown language: 404", (await post("/languages/xx/games", host, {})).status === 404);
+  const code = await create(host, { maxRank: 100 });
+  ok("a match code is six safe characters", /^[A-HJKMNP-Z2-9]{6}$/.test(code), code);
+  ok("the default pool works too", /^[A-HJKMNP-Z2-9]{6}$/.test(await create(host)));
+
+  ok("the socket without signing in: 401", (await refusedStatus(code, null, ORIGIN)) === 401);
+  ok("the socket from another site: 403", (await refusedStatus(code, host, "https://evil.example")) === 403);
+  ok("the socket with no Origin at all: 403", (await refusedStatus(code, host, null)) === 403);
+  ok("a code that cannot exist: 404", (await refusedStatus("BAD", host, ORIGIN)) === 404);
+
+  const nobody = connect("AAAAAA", host);
+  const msg = await nobody.next("error");
+  ok("a code nobody created: told so, then closed", /no such match/.test(msg.message) && (await nobody.untilClosed())?.code === 4003, JSON.stringify(msg));
+
+  const first = connect(code.toLowerCase(), host); // codes are not case sensitive
+  const hello = await first.next("hello");
+  ok("the host is seat 1, waiting, with the settings and a default name", hello.you === 1 && hello.phase === "waiting" && hello.settings.maxRank === 100 && hello.names[0] === "Player 1" && hello.names[1] === null, JSON.stringify(hello));
+  first.close();
+
+  const named = await player("named", "rob@private.example"); // the account name must never be shown
+  const c2 = await create(named);
+  const h2 = await connect(c2, named).next("hello");
+  ok("the account name or email is never shown", h2.names[0] === "Player 1", JSON.stringify(h2.names));
+}
+
+async function leadWin() {
+  const ok = scenario("A win by 5 ahead (also: too fast, too early, full match, reconnecting)");
+  const [host, guest, third] = await Promise.all([player("lh"), player("lg"), player("lt")]);
+  const code = await create(host);
+  const h = connect(code, host);
+  await h.next("hello");
+  const g = connect(code, guest);
+  const gHello = await g.next("hello");
+  ok("the guest is seat 2 and sees both names", gHello.you === 2 && gHello.names.join() === "Player 1,Player 2", JSON.stringify(gHello));
+  ok("the host is told someone joined", (await h.next("joined")).names[1] === "Player 2");
+  const hs = await h.next("start");
+  const gs = await g.next("start");
+  ok("both get the same 120 cards and times", hs.cards.length === 120 && JSON.stringify(hs.cards) === JSON.stringify(gs.cards) && hs.startAt === gs.startAt && hs.endsAt - hs.startAt === 30000, `${hs.cards.length}`);
+  ok("the countdown is about 3 seconds", hs.startAt - hs.serverNow >= 2900 && hs.startAt - hs.serverNow <= 3100, String(hs.startAt - hs.serverNow));
+
+  answer(h, 0, true); // before the clock starts
+  ok("an answer before the start is refused", /not started/.test((await h.next("error")).message));
+
+  const third1 = connect(code, third);
+  const turnedAway = await third1.next("error");
+  ok("a third person is turned away, then closed", /full/.test(turnedAway.message) && (await third1.untilClosed())?.code === 4003, JSON.stringify(turnedAway));
+
+  await untilStart(hs);
+  answer(h, 0, true);
+  answer(h, 1, true); // straight away
+  ok("a second answer inside 500 ms is refused", /Too fast/.test((await h.next("error")).message));
+  const s1 = await h.next("score");
+  ok("the first answer scored for the host (1-0), and the guest saw it as 0-1", s1.you === 1 && s1.them === 0 && (await g.next("score")).them === 1, JSON.stringify(s1));
+
+  // the host refreshes: a second connection takes over the seat
+  const h2 = connect(code, host);
+  ok("the old tab is closed with 'opened somewhere else'", (await h.untilClosed())?.code === 4000);
+  const back = await h2.next("hello");
+  ok("the reconnect catches up: playing, on card 1, 1-0, the same times", back.phase === "playing" && back.next === 1 && back.scores.you === 1 && back.scores.them === 0 && back.startAt === hs.startAt && back.cards.length === 120, JSON.stringify({ ...back, cards: "..." }));
+
+  for (let n = 1; n <= 4; n++) {
+    await sleep(600);
+    answer(h2, n, true);
+    await h2.next("score");
+  }
+  const end = await h2.next("end");
+  const gEnd = await g.next("end");
+  ok("5 ahead ends it for the host: win by lead, 5-0", end.result === "win" && end.reason === "lead" && end.you === 5 && end.them === 0, JSON.stringify(end));
+  ok("the guest sees the same result as a loss", gEnd.result === "lose" && gEnd.reason === "lead" && gEnd.you === 0 && gEnd.them === 5, JSON.stringify(gEnd));
+
+  answer(g, 0, true);
+  ok("answers after the end are refused", /not in progress/.test((await g.next("error")).message));
+  const late = connect(code, guest);
+  const lateHello = await late.next("hello");
+  ok("coming back after the end shows the result", lateHello.phase === "finished" && lateHello.result === "lose" && lateHello.reason === "lead", JSON.stringify({ ...lateHello, cards: "..." }));
+}
+
+async function timeWin() {
+  const ok = scenario("A win on time (host 1, guest 0, wrong answers cost nothing)");
+  const [host, guest] = await Promise.all([player("th"), player("tg")]);
+  const code = await create(host);
+  const h = connect(code, host);
+  await h.next("hello");
+  const g = connect(code, guest);
+  const start = await h.next("start");
+  await g.next("start");
+  await untilStart(start);
+  answer(h, 0, true);
+  answer(g, 0, false);
+  await sleep(600);
+  answer(g, 1, false);
+  const end = await h.next("end", 40000);
+  ok("host wins on time, 1-0", end.result === "win" && end.reason === "time" && end.you === 1 && end.them === 0, JSON.stringify(end));
+  ok("it ended about 30 seconds after the start, not before", Math.abs(end.at - (start.at - start.serverNow + start.endsAt)) < 1500, String(end.at - (start.at - start.serverNow + start.endsAt)));
+  ok("the guest loses; their wrong answers changed nothing", (await g.next("end")).result === "lose");
+}
+
+async function suddenDeath() {
+  const ok = scenario("Level at 30 seconds: sudden death, next correct answer wins");
+  const [host, guest] = await Promise.all([player("sh"), player("sg")]);
+  const code = await create(host);
+  const h = connect(code, host);
+  await h.next("hello");
+  const g = connect(code, guest);
+  const start = await h.next("start");
+  await g.next("start");
+  await untilStart(start);
+  answer(h, 0, true);
+  answer(g, 0, true);
+  await untilTime(start, 600);
+  const over = await h.next("overtime", 5000);
+  ok("both are told sudden death began, with its deadline 30 s later", over.endsAt === start.endsAt + 30000 && (await g.next("overtime")).endsAt === over.endsAt, JSON.stringify(over));
+  answer(h, 1, false);
+  await h.next("score");
+  await sleep(700);
+  answer(g, 1, true);
+  const end = await g.next("end");
+  ok("the guest wins by the first correct answer in sudden death", end.result === "win" && end.reason === "sudden_death", JSON.stringify(end));
+  ok("and the host loses", (await h.next("end")).result === "lose");
+}
+
+async function drawByTimeOut() {
+  const ok = scenario("Sudden death with nobody scoring is a draw (--long)");
+  const [host, guest] = await Promise.all([player("dh"), player("dg")]);
+  const code = await create(host);
+  const h = connect(code, host);
+  await h.next("hello");
+  const g = connect(code, guest);
+  const start = await h.next("start");
+  await g.next("start");
+  const end = await h.next("end", 70000);
+  ok("a draw after 60 seconds in all", end.result === "draw" && end.reason === "sudden_death" && end.you === 0, JSON.stringify(end));
+  ok("the guest sees a draw too", (await g.next("end")).result === "draw");
+}
+
+// ---------------------------------------------------------------- run
+let exitCode = 1;
+try {
+  await startApi();
+  await checks();
+  await Promise.all([leadWin(), timeWin(), suddenDeath(), ...(LONG ? [drawByTimeOut()] : [])]);
+} catch (err) {
+  failures++;
+  console.log("\nThe run stopped early:", err.message);
+} finally {
+  for (const { name, lines } of results) console.log(`\n${name}\n${lines.join("\n")}`);
+  console.log(`\n${failures ? failures + " failed" : "all passed"}`);
+  exitCode = failures ? 1 : 0;
+  stopEverything();
+}
+process.exit(exitCode);
