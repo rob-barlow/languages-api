@@ -8,6 +8,7 @@ import * as answers from "./routes/answers.js";
 import * as games from "./routes/games.js";
 import * as piles from "./routes/piles.js";
 import * as profile from "./routes/profile.js";
+import * as reports from "./routes/reports.js";
 import * as scoreboard from "./routes/scoreboard.js";
 
 const route = (method, pathname, handler, { public: isPublic = false } = {}) => ({
@@ -29,6 +30,8 @@ const routes = [
   route("POST", "/languages/:lang/answers", answers.record),
   route("GET", "/languages/:lang/score", answers.score),
   route("POST", "/languages/:lang/answers/import", answers.importPoints),
+
+  route("POST", "/languages/:lang/reports", reports.create),
 
   route("POST", "/languages/:lang/games", games.create),
   route("GET", "/games/:code/ws", games.socket), // a WebSocket upgrade; checks the Origin itself

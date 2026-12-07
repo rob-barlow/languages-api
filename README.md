@@ -34,11 +34,13 @@ src/
     answers.js    handlers for recording answers, importing points and reading your score
     scoreboard.js the public scoreboard
     profile.js    your display name and opt-in
+    reports.js    reports that an answer was marked wrong but should count
   db/
     piles.js      all SQL for the piles table
     answers.js    SQL for the answers log, imports and the scores totals
     scoreboard.js SQL for the boards (reads scores, never the log)
     profiles.js   SQL for display names
+    reports.js    SQL for the answer reports
     games.js      SQL for the 1v1 results (created open, completed or expired by the Durable Object)
     users.js      SQL for the users table
   auth.js         verifies the session cookie (JWT) against the auth service's JWKS
@@ -49,7 +51,7 @@ src/
   http.js         json() / readJson() / HttpError
   config.js       constants: languages, piles, limits
 scripts/          rebuild-scores.sql (recompute totals from the log)
-migrations/       D1 schema (0001_init.sql ... 0004_games.sql)
+migrations/       D1 schema (0001_init.sql ... 0005_answer_reports.sql)
 test/             unit tests (npm test); test-helpers/d1.js runs the real SQL in memory
 wrangler.jsonc    Worker, D1 binding, routes and non-secret config
 ```
@@ -75,6 +77,7 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | `POST` | `/languages/:lang/answers/import` | `{ points }` | `{ imported, total }`. One-off, capped at 150,000, all-time only; `409` if already done |
 | `GET` | `/scoreboard?lang=fr\|it\|es\|all&period=all\|week` | | `{ entries: [{ rank, name, points, you }], you }`. **Public** (works signed out) |
 | `POST` | `/languages/:lang/games` | `{ maxRank?: 100 \| 300 \| 1000 }` | `{ code }`: a new 1v1 match, caller is the host. Any other unfinished match this user hosts is cancelled |
+| `POST` | `/languages/:lang/reports` | `{ verb, mode, dir? \| tense + person, typed }` | `{ ok: true }`: "this answer should have counted", stored for review (a repeat is accepted and ignored; `429` after 20 a day) |
 | `GET` | `/games/:code/ws` | | WebSocket upgrade into the match (see below) |
 | `GET` | `/me/profile` | | `{ displayName, public }` |
 | `PUT` | `/me/profile` | `{ displayName, public }` | the saved profile; `409` if the name is taken |
@@ -118,6 +121,9 @@ See [migrations/0001_init.sql](migrations/0001_init.sql) and [migrations/0002_sc
 - `answers`: append-only log, one row per answer, with the points awarded. The source of truth.
 - `scores (user_sub, lang, total, week_start, week_points)`: running totals the scoreboards read; rebuildable from `answers`.
 - `profiles (user_sub, display_name, public)`: opt-in public name for the scoreboard; the only name ever shown.
+- `answer_reports`: a player's report that `typed` should count for a card (verb, mode, dir or tense + person), status
+  `new` / `accepted` / `rejected`. One per player per card per answer. Never returned by any endpoint: the owner reviews them
+  (see the spec, [language-learning-apps/docs/specs/answer-feedback.md](../language-learning-apps/docs/specs/answer-feedback.md)).
 - `games`: one row per 1v1 match, identified by `(code, created_at)`; created `open`, then completed `finished`
   (winner and reason) or `expired` by the Durable Object. See [migrations/0004_games.sql](migrations/0004_games.sql).
 

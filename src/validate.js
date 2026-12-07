@@ -3,6 +3,7 @@
 import {
   LANGS, PILES, VERB_PATTERN, MAX_IMPORT_ENTRIES, MODES, DIRS, TENSE_PATTERN, PERIODS,
   DISPLAY_NAME_MIN, DISPLAY_NAME_MAX, DISPLAY_NAME_PATTERN, MAX_IMPORT_REQUEST_POINTS, GAME,
+  MAX_REPORTED_ANSWER_LENGTH, PERSON_COUNT,
 } from "./config.js";
 import { HttpError } from "./http.js";
 
@@ -63,6 +64,34 @@ export function parseAnswerBody(body) {
   if (typeof tense !== "string" || !TENSE_PATTERN.test(tense)) throw new HttpError(400, "tense is required for conjugation answers.");
   if (dir !== undefined) throw new HttpError(400, "dir only applies to meaning answers.");
   return { verb, mode, dir: null, tense, correct };
+}
+
+// Body for POST /reports: { verb, mode, dir? | tense + person, typed }. Returns a clean
+// { verb, mode, dir, tense, person, typed } with null for the fields that do not apply. `typed` is stored the way the
+// front end compares answers (lower case, straight apostrophes, single spaces, trimmed), so the same answer typed
+// differently is the same report.
+export function parseReportBody(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Body must be a JSON object.");
+  const { verb, mode, dir, tense, person, typed } = body;
+
+  if (typeof verb !== "string") throw new HttpError(400, "verb is required.");
+  checkVerb(verb);
+  if (!MODES.includes(mode)) throw new HttpError(400, `mode must be one of: ${MODES.join(", ")}.`);
+  if (typeof typed !== "string") throw new HttpError(400, "typed is required.");
+  const clean = typed.toLowerCase().replace(/[’`]/g, "'").replace(/\s+/g, " ").trim();
+  if (!clean) throw new HttpError(400, "typed must not be empty.");
+  if (clean.length > MAX_REPORTED_ANSWER_LENGTH) throw new HttpError(400, `typed must be at most ${MAX_REPORTED_ANSWER_LENGTH} characters.`);
+  if (/\p{C}/u.test(clean)) throw new HttpError(400, "typed must be plain text.");
+
+  if (mode === "meaning") {
+    if (!DIRS.includes(dir)) throw new HttpError(400, `dir must be one of: ${DIRS.join(", ")}.`);
+    if (tense != null || person != null) throw new HttpError(400, "tense and person only apply to conjugation answers.");
+    return { verb, mode, dir, tense: null, person: null, typed: clean };
+  }
+  if (typeof tense !== "string" || !TENSE_PATTERN.test(tense)) throw new HttpError(400, "tense is required for conjugation answers.");
+  if (!Number.isInteger(person) || person < 0 || person >= PERSON_COUNT) throw new HttpError(400, `person must be a whole number from 0 to ${PERSON_COUNT - 1}.`);
+  if (dir != null) throw new HttpError(400, "dir only applies to meaning answers.");
+  return { verb, mode, dir: null, tense, person, typed: clean };
 }
 
 // Query string for GET /scoreboard: ?lang=fr|it|es|all&period=all|week (both optional).

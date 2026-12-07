@@ -366,6 +366,19 @@ async function onePerHost() {
   ok("and the guest's seat is still open to them", (await connect(bMatch, hostC).next("hello")).you === 2);
 }
 
+// Reports of wrongly marked answers go through the real Worker and the real migration.
+async function reports() {
+  const ok = scenario("Answer reports");
+  const who = await player("reporter");
+  const body = { verb: "aller", mode: "meaning", dir: "fr-en", typed: "Travel" };
+  ok("signed out: 401", (await post("/languages/fr/reports", null, body)).status === 401);
+  ok("from another site: 403", (await post("/languages/fr/reports", who, body, "https://evil.example")).status === 403);
+  ok("a bad body: 400", (await post("/languages/fr/reports", who, { ...body, dir: undefined })).status === 400);
+  ok("a report is accepted", (await post("/languages/fr/reports", who, body)).status === 200);
+  ok("and so is the same report again", (await post("/languages/fr/reports", who, { ...body, typed: " travel " })).status === 200);
+  ok("a conjugation report is accepted", (await post("/languages/fr/reports", who, { verb: "être", mode: "conj", tense: "present", person: 1, typed: "tu es là" })).status === 200);
+}
+
 // What the matches left in the games table (read straight from the temporary database).
 async function recordedResults() {
   const ok = scenario("Results are in the games table");
@@ -393,6 +406,17 @@ async function recordedResults() {
   ok("win on time: host, 1-0, reason time", same([time.status, time.host_correct, time.guest_correct, time.winner, time.reason], ["finished", 1, 0, "host", "time"]), JSON.stringify(time));
   const sudden = game("sudden");
   ok("sudden death: the guest wins on the first correct answer, 2-1", same([sudden.status, sudden.host_correct, sudden.guest_correct, sudden.winner, sudden.reason], ["finished", 1, 2, "guest", "sudden_death"]), JSON.stringify(sudden));
+  const reportQuery = spawnSync(
+    process.execPath,
+    [wranglerBin, "d1", "execute", "languages", "--local", "--persist-to", tmp, "--json", "--command",
+      "SELECT verb, mode, dir, tense, person, typed, status FROM answer_reports ORDER BY id"],
+    { encoding: "utf8" },
+  );
+  const reportRows = reportQuery.status === 0 ? JSON.parse(reportQuery.stdout)[0].results : null;
+  ok("the reports are stored cleaned, once each", same(reportRows, [
+    { verb: "aller", mode: "meaning", dir: "fr-en", tense: null, person: null, typed: "travel", status: "new" },
+    { verb: "être", mode: "conj", dir: null, tense: "present", person: 1, typed: "tu es là", status: "new" },
+  ]), JSON.stringify(reportRows) + reportQuery.stderr);
   if (LONG) {
     const draw = game("draw");
     ok("the draw: 0-0, winner draw", same([draw.status, draw.host_correct, draw.guest_correct, draw.winner, draw.reason], ["finished", 0, 0, "draw", "sudden_death"]), JSON.stringify(draw));
@@ -405,6 +429,7 @@ try {
   await startApi();
   await checks();
   await onePerHost();
+  await reports();
   await Promise.all([leadWin(), timeWin(), suddenDeath(), ...(LONG ? [drawByTimeOut()] : [])]);
   await recordedResults();
 } catch (err) {

@@ -27,6 +27,11 @@ export const MAX_ANSWERS_PER_DAY = 1000;
 export const FULL_PAYS_PER_CARD_PER_DAY = 3;
 export const REDUCED_PERCENT = 10;
 
+// Reports of wrongly marked answers (decision 0008).
+export const MAX_REPORTS_PER_DAY = 20;
+export const MAX_REPORTED_ANSWER_LENGTH = 100;
+export const PERSON_COUNT = 6; // every language has six persons (je, tu, il/elle, nous, vous, ils/elles)
+
 // Scoreboard and profiles.
 export const SCOREBOARD_SIZE = 50;
 export const PERIODS = ["all", "week"];
