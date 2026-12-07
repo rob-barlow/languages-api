@@ -44,6 +44,18 @@ export class Match extends DurableObject {
     return true;
   }
 
+  // The host started another match (one unfinished match per host), so this one is closed for both players.
+  // `createdAt` guards against a reused code. -> the guest's id if one had joined (so the games row can keep it), or
+  // null. A match that finished but whose result was never written gets its
+  // result written first, so cancelling can never lose a result.
+  async cancel(createdAt) {
+    const state = await this.load();
+    if (!state || state.createdAt !== createdAt) return null;
+    if (state.match.phase === "finished" && !state.recorded) await this.record(state);
+    await this.cleanUp("The host started a new match, so this one was cancelled.");
+    return state.subs[1];
+  }
+
   // A browser opens the WebSocket. The Worker has already checked who they are and set X-Player-Sub / X-Player-Name
   // (overwriting anything the browser sent), so those headers can be trusted.
   async fetch(request) {

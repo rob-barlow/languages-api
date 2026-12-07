@@ -74,7 +74,7 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | `GET` | `/languages/:lang/score` | | `{ total, week }` (this user's points) |
 | `POST` | `/languages/:lang/answers/import` | `{ points }` | `{ imported, total }`. One-off, capped at 150,000, all-time only; `409` if already done |
 | `GET` | `/scoreboard?lang=fr\|it\|es\|all&period=all\|week` | | `{ entries: [{ rank, name, points, you }], you }`. **Public** (works signed out) |
-| `POST` | `/languages/:lang/games` | `{ maxRank?: 100 \| 300 \| 1000 }` | `{ code }`: a new 1v1 match, caller is the host |
+| `POST` | `/languages/:lang/games` | `{ maxRank?: 100 \| 300 \| 1000 }` | `{ code }`: a new 1v1 match, caller is the host. Any other unfinished match this user hosts is cancelled |
 | `GET` | `/games/:code/ws` | | WebSocket upgrade into the match (see below) |
 | `GET` | `/me/profile` | | `{ displayName, public }` |
 | `PUT` | `/me/profile` | `{ displayName, public }` | the saved profile; `409` if the name is taken |

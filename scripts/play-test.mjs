@@ -138,7 +138,7 @@ function connect(code, who, { origin = ORIGIN, lang = "fr" } = {}) {
       }
       throw new Error(`no "${type}" message within ${ms} ms; got ${JSON.stringify(inbox.map(m => m.type))}`);
     },
-    async untilClosed(ms = 3000) {
+    async untilClosed(ms = 9000) {
       const until = Date.now() + ms;
       while (!client.closed && Date.now() < until) await sleep(15);
       return client.closed;
@@ -150,7 +150,7 @@ function connect(code, who, { origin = ORIGIN, lang = "fr" } = {}) {
     inbox.push(message);
     log.push(message);
   });
-  ws.on("close", (code, reason) => (client.closed = { code, reason: reason.toString() }));
+  ws.on("close", (code, reason) => (client.closed = { code, reason: reason.toString(), at: Date.now() }));
   ws.on("error", () => {});
   return client;
 }
@@ -174,7 +174,8 @@ const answer = (client, n, correct) => client.send({ type: "answer", n, correct 
 // ---------------------------------------------------------------- scenarios
 async function checks() {
   const ok = scenario("Who may create and join");
-  const [host, guest, third] = await Promise.all([player("host"), player("guest"), player("third")]);
+  const [host, guest, third, other, french] = await Promise.all([player("host"), player("guest"), player("third"), player("other"), player("french")]);
+  // (each host here has only one match open: starting a second one would cancel the first, see "One match per host")
 
   ok("creating without signing in: 401", (await post("/languages/fr/games", null, {})).status === 401);
   ok("creating from another site: 403", (await post("/languages/fr/games", host, {}, "https://evil.example")).status === 403);
@@ -182,7 +183,7 @@ async function checks() {
   ok("an unknown language: 404", (await post("/languages/xx/games", host, {})).status === 404);
   const code = await create(host, { maxRank: 100 }, "unplayed");
   ok("a match code is six safe characters", /^[A-HJKMNP-Z2-9]{6}$/.test(code), code);
-  ok("the default pool works too", /^[A-HJKMNP-Z2-9]{6}$/.test(await create(host)));
+  ok("the default pool works too", /^[A-HJKMNP-Z2-9]{6}$/.test(await create(other)));
 
   ok("the socket without signing in: 401", (await refusedStatus(code, null, ORIGIN)) === 401);
   ok("the socket from another site: 403", (await refusedStatus(code, host, "https://evil.example")) === 403);
@@ -192,7 +193,7 @@ async function checks() {
   ok("a made-up language: 404", (await refusedStatus(code, host, ORIGIN, "?lang=xx")) === 404);
 
   // Someone on the wrong language's site is turned away without taking the guest seat.
-  const frenchMatch = await create(host); // its own match: the guest seat gets taken below
+  const frenchMatch = await create(french); // its own match: the guest seat gets taken below
   const wrongSite = connect(frenchMatch, guest, { lang: "es" });
   const wrongMsg = await wrongSite.next("error");
   ok("a visitor on another language's site is told which language it is, then closed", wrongMsg.lang === "fr" && (await wrongSite.untilClosed())?.code === 4003, JSON.stringify(wrongMsg));
@@ -327,6 +328,44 @@ async function drawByTimeOut() {
   ok("the guest sees a draw too", (await g.next("end")).result === "draw");
 }
 
+// One unfinished match per host: starting a new one closes the old one for everybody in it.
+async function onePerHost() {
+  const ok = scenario("One match per host");
+  const [host, guest, hostB, hostC] = await Promise.all([player("oh"), player("og"), player("ohb"), player("ohc")]);
+
+  const first = await create(host, {}, "cancelled");
+  const h1 = connect(first, host);
+  await h1.next("hello");
+  const g1 = connect(first, guest);
+  await g1.next("hello");
+
+  const second = await create(host, {}, "replacement");
+  ok("a new match is created as usual", /^[A-HJKMNP-Z2-9]{6}$/.test(second) && second !== first, second);
+  const told = await h1.next("error");
+  const guestTold = await g1.next("error");
+  ok("the host and the guest are both told it was cancelled", /cancelled/.test(told.message) && /cancelled/.test(guestTold.message), JSON.stringify([told, guestTold]));
+  // The message is instant; the close frame can take about 10 s to be reported by the local dev server, so wait for both together.
+  const [hostClosed, guestClosed] = await Promise.all([h1.untilClosed(20000), g1.untilClosed(20000)]);
+  ok("and both connections are closed normally", hostClosed?.code === 1000 && guestClosed?.code === 1000, JSON.stringify([hostClosed, guestClosed]));
+  const again = connect(first, host);
+  ok("the old code is gone", /no such match/.test((await again.next("error")).message));
+  const h2 = connect(second, host);
+  ok("the new match works", (await h2.next("hello")).you === 1);
+  h2.close();
+
+  // Being a guest somewhere else does not count: hostB's match survives hostC (its guest) creating their own.
+  const bMatch = await create(hostB, {}, "guest-elsewhere");
+  const b = connect(bMatch, hostB);
+  await b.next("hello");
+  const c = connect(bMatch, hostC);
+  ok("a guest takes seat 2", (await c.next("hello")).you === 2);
+  await create(hostC);
+  await sleep(500);
+  const check = connect(bMatch, hostB);
+  ok("creating a match while a guest elsewhere leaves that match alone", (await check.next("hello")).you === 1);
+  ok("and the guest's seat is still open to them", (await connect(bMatch, hostC).next("hello")).you === 2);
+}
+
 // What the matches left in the games table (read straight from the temporary database).
 async function recordedResults() {
   const ok = scenario("Results are in the games table");
@@ -344,6 +383,10 @@ async function recordedResults() {
 
   const unplayed = game("unplayed");
   ok("a match nobody joined is still open, with no guest", unplayed.status === "open" && unplayed.guest_sub === null && unplayed.host_sub === "host", JSON.stringify(unplayed));
+  const cancelled = game("cancelled");
+  ok("the cancelled match is expired and keeps its guest", same([cancelled.status, cancelled.guest_sub, cancelled.winner], ["expired", "og", null]) && cancelled.ended_at > 0, JSON.stringify(cancelled));
+  ok("its replacement is open", game("replacement").status === "open", JSON.stringify(game("replacement")));
+  ok("a match its guest started elsewhere did not cancel it", game("guest-elsewhere").status === "open", JSON.stringify(game("guest-elsewhere")));
   const lead = game("lead");
   ok("win by 5 ahead: host, 5-0, reason lead", same([lead.status, lead.host_sub, lead.guest_sub, lead.host_correct, lead.guest_correct, lead.winner, lead.reason], ["finished", "lh", "lg", 5, 0, "host", "lead"]) && lead.ended_at > 0, JSON.stringify(lead));
   const time = game("time");
@@ -361,6 +404,7 @@ let exitCode = 1;
 try {
   await startApi();
   await checks();
+  await onePerHost();
   await Promise.all([leadWin(), timeWin(), suddenDeath(), ...(LONG ? [drawByTimeOut()] : [])]);
   await recordedResults();
 } catch (err) {

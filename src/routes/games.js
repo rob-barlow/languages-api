@@ -2,7 +2,7 @@
 // these only check who is asking and hand over. `ctx` is { request, env, params, user } (see router.js).
 
 import { requireAllowedOrigin } from "../cors.js";
-import { createGame } from "../db/games.js";
+import { createGame, expireGame, openGamesOf } from "../db/games.js";
 import { getProfile } from "../db/profiles.js";
 import { upsertUser } from "../db/users.js";
 import { cleanCode, generateCode } from "../game/lobby.js";
@@ -32,10 +32,27 @@ export async function create({ request, env, params, user }) {
     const code = generateCode();
     if (await matchFor(env, code).setup({ code, createdAt, lang, settings, hostSub: user.sub, hostName })) {
       await createGame(env.DB, user, { code, lang, settings }, createdAt);
+      await cancelOtherMatches(env, user.sub, { code, createdAt });
       return json({ code });
     }
   }
   throw new HttpError(503, "Could not create a match. Please try again.");
+}
+
+// One unfinished match per host: starting a new one closes the others (so a host who left a tab open is never locked
+// out). Done after the new match exists, and a problem here is only logged, so it can never stop the new match.
+// Matches the host is only a guest in are not touched.
+async function cancelOtherMatches(env, hostSub, keep) {
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    for (const old of await openGamesOf(env.DB, hostSub)) {
+      if (old.code === keep.code && old.createdAt === keep.createdAt) continue;
+      const guestSub = await matchFor(env, old.code).cancel(old.createdAt);
+      await expireGame(env.DB, { ...old, guestSub }, now);
+    }
+  } catch (err) {
+    console.error("cancelling the host's other matches failed", err);
+  }
 }
 
 // GET /games/:code/ws   (a WebSocket upgrade)

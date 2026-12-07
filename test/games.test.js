@@ -2,7 +2,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { completeGame, createGame, expireGame } from "../src/db/games.js";
+import { completeGame, createGame, expireGame, openGamesOf } from "../src/db/games.js";
 import { upsertUser } from "../src/db/users.js";
 import { applyAnswer, buildCards, newMatch, startMatch, timeUp } from "../src/game/rules.js";
 import { createTestDb } from "../test-helpers/d1.js";
@@ -104,6 +104,25 @@ test("a match nobody finished expires, keeping the guest if one had arrived", as
   await completeGame(db, { code: "FIN222", createdAt: CREATED, guestSub: "guest", match: hostWinsByLead() }, CREATED + 40);
   assert.equal(await expireGame(db, { code: "FIN222", createdAt: CREATED, guestSub: "guest" }, CREATED + 600), false);
   assert.equal((await row(db, "FIN222")).status, "finished");
+});
+
+test("a host's unfinished matches are listed, and only theirs", async () => {
+  const db = await setup();
+  await createGame(db, host, { code: "TWO222", lang: "es", settings }, CREATED + 5);
+  await createGame(db, guest, { code: "OTHER2", lang: "fr", settings }, CREATED + 6); // someone else's
+  await createGame(db, host, { code: "FIN222", lang: "fr", settings }, CREATED + 7);
+  await completeGame(db, { code: "FIN222", createdAt: CREATED + 7, guestSub: "guest", match: hostWinsByLead() }, CREATED + 40);
+  await expireGame(db, { code: "ABC234", createdAt: CREATED, guestSub: null }, CREATED + 600);
+  assert.deepEqual(await openGamesOf(db, "host"), [{ code: "TWO222", createdAt: CREATED + 5 }]);
+  assert.deepEqual(await openGamesOf(db, "guest"), [{ code: "OTHER2", createdAt: CREATED + 6 }]);
+  assert.deepEqual(await openGamesOf(db, "nobody"), []);
+});
+
+test("expiring with no guest named keeps a guest who had already joined", async () => {
+  const db = await setup();
+  await db.prepare("UPDATE games SET guest_sub = 'guest' WHERE code = 'ABC234'").run();
+  await expireGame(db, { code: "ABC234", createdAt: CREATED, guestSub: null }, CREATED + 60);
+  assert.equal((await row(db)).guest_sub, "guest");
 });
 
 test("the table refuses nonsense: unknown status, winner or reason, and a guest with no user row", async () => {

@@ -31,11 +31,21 @@ export async function completeGame(db, { code, createdAt, guestSub, match }, now
   return result.meta.changes === 1;
 }
 
-// A match that nobody finished (the guest never came, or never started). -> true if a row was updated.
+// A host's matches that are not finished yet (waiting, or being played), as { code, createdAt }.
+export async function openGamesOf(db, hostSub) {
+  const { results } = await db
+    .prepare("SELECT code, created_at FROM games WHERE host_sub = ?1 AND status = 'open'")
+    .bind(hostSub)
+    .all();
+  return results.map(row => ({ code: row.code, createdAt: row.created_at }));
+}
+
+// A match that nobody finished (the guest never came, or never started, or the host started another).
+// `guestSub` may be null: a guest already recorded is kept. -> true if a row was updated.
 export async function expireGame(db, { code, createdAt, guestSub }, now) {
   const result = await db
     .prepare(
-      `UPDATE games SET status = 'expired', guest_sub = ?3, ended_at = ?4
+      `UPDATE games SET status = 'expired', guest_sub = COALESCE(?3, guest_sub), ended_at = ?4
        WHERE code = ?1 AND created_at = ?2 AND status = 'open'`,
     )
     .bind(code, createdAt, guestSub, now)
