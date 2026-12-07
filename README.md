@@ -118,6 +118,8 @@ See [migrations/0001_init.sql](migrations/0001_init.sql) and [migrations/0002_sc
 - `answers`: append-only log, one row per answer, with the points awarded. The source of truth.
 - `scores (user_sub, lang, total, week_start, week_points)`: running totals the scoreboards read; rebuildable from `answers`.
 - `profiles (user_sub, display_name, public)`: opt-in public name for the scoreboard; the only name ever shown.
+- `games`: one row per 1v1 match, identified by `(code, created_at)`; created `open`, then completed `finished`
+  (winner and reason) or `expired` by the Durable Object. See [migrations/0004_games.sql](migrations/0004_games.sql).
 
 ## Security model
 
