@@ -9,7 +9,7 @@
 // service does. A temporary database is used, so nothing local is touched. Needs a free port 8798 and 8799.
 
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -18,6 +18,10 @@ import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import WebSocket from "ws";
 
 const LONG = process.argv.includes("--long");
+// --dump <file> also saves the messages of the "win by 5 ahead" match to <file> (JSON), so the browser code in
+// language-learning-apps can be checked against what the server really sends.
+const DUMP = process.argv.includes("--dump") ? process.argv[process.argv.indexOf("--dump") + 1] : null;
+let dump = null;
 const API_PORT = 8798;
 const AUTH_PORT = 8799;
 const API = `http://localhost:${API_PORT}`;
@@ -117,9 +121,11 @@ async function create(who, body = {}, tag) {
 // A connected player: collects every message, and lets a test wait for the next one of a kind.
 function connect(code, who, { origin = ORIGIN } = {}) {
   const ws = new WebSocket(`${WS_URL}/games/${code}/ws`, { headers: { Cookie: who.cookie, Origin: origin } });
-  const inbox = [];
+  const inbox = []; // messages not yet read by next()
+  const log = []; // every message, in order (for --dump)
   const client = {
     inbox,
+    log,
     closed: null,
     send: message => ws.send(JSON.stringify(message)),
     // The next not-yet-read message of this type (or throws after `ms`).
@@ -139,7 +145,11 @@ function connect(code, who, { origin = ORIGIN } = {}) {
     },
     close: () => ws.close(),
   };
-  ws.on("message", data => inbox.push({ ...JSON.parse(data), at: Date.now() }));
+  ws.on("message", data => {
+    const message = { ...JSON.parse(data), at: Date.now() };
+    inbox.push(message);
+    log.push(message);
+  });
   ws.on("close", (code, reason) => (client.closed = { code, reason: reason.toString() }));
   ws.on("error", () => {});
   return client;
@@ -219,7 +229,8 @@ async function leadWin() {
   await untilStart(hs);
   answer(h, 0, true);
   answer(h, 1, true); // straight away
-  ok("a second answer inside 500 ms is refused", /Too fast/.test((await h.next("error")).message));
+  const tooFast = await h.next("error");
+  ok("a second answer inside 500 ms is refused, and says which card is next", /Too fast/.test(tooFast.message) && tooFast.next === 1, JSON.stringify(tooFast));
   const s1 = await h.next("score");
   ok("the first answer scored for the host (1-0), and the guest saw it as 0-1", s1.you === 1 && s1.them === 0 && (await g.next("score")).them === 1, JSON.stringify(s1));
 
@@ -239,6 +250,7 @@ async function leadWin() {
   ok("5 ahead ends it for the host: win by lead, 5-0", end.result === "win" && end.reason === "lead" && end.you === 5 && end.them === 0, JSON.stringify(end));
   ok("the guest sees the same result as a loss", gEnd.result === "lose" && gEnd.reason === "lead" && gEnd.you === 0 && gEnd.them === 5, JSON.stringify(gEnd));
 
+  if (DUMP) dump = { host: [...h.log, ...h2.log], guest: g.log }; // real traffic, for checking the browser code against
   answer(g, 0, true);
   ok("answers after the end are refused", /not in progress/.test((await g.next("error")).message));
   const late = connect(code, guest);
@@ -345,6 +357,7 @@ try {
   console.log("\nThe run stopped early:", err.message);
 } finally {
   for (const { name, lines } of results) console.log(`\n${name}\n${lines.join("\n")}`);
+  if (DUMP && dump) writeFileSync(DUMP, JSON.stringify(dump, null, 1));
   console.log(`\n${failures ? failures + " failed" : "all passed"}`);
   exitCode = failures ? 1 : 0;
   stopEverything();

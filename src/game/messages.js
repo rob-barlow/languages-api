@@ -8,7 +8,9 @@ export function displayNames(state) {
   return [state.names[0] ?? "Player 1", state.subs[1] === null ? null : (state.names[1] ?? "Player 2")];
 }
 
-export const error = message => ({ type: "error", message });
+// `extra` fields ride along; a refused answer carries `next`, the card the server expects, so the browser can
+// get back in step (it moves on to the next card at once, before the server has confirmed).
+export const error = (message, extra = {}) => ({ type: "error", message, ...extra });
 
 export const joined = state => ({ type: "joined", names: displayNames(state) });
 

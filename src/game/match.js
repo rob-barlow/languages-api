@@ -95,7 +95,7 @@ export class Match extends DurableObject {
     if (!state) return;
     const { seat } = ws.deserializeAttachment();
     const { match, error } = applyAnswer(state.match, seat, data, Date.now());
-    if (error) return ws.send(JSON.stringify(messages.error(error)));
+    if (error) return ws.send(JSON.stringify(messages.error(error, { next: state.match.players[seat - 1].next })));
 
     const next = { ...state, match, cleanupAt: match.phase === "finished" ? Date.now() + CLEAN_UP_AFTER_MS : null };
     await this.save(next);
