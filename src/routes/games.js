@@ -50,10 +50,16 @@ export async function socket({ request, env, params, user }) {
   // Whoever joins may turn out to be the guest, and the finished match's row points at the guest's user row.
   await env.DB.batch([upsertUser(env.DB, user)]);
 
-  // The Durable Object trusts these two headers, so they are always set here, replacing whatever the browser sent,
+  // Which language site the player is on (?lang=es). A match is for one language; the Durable Object turns away
+  // someone on another site before seating them. Optional, so a client that does not say is simply not checked.
+  const lang = new URL(request.url).searchParams.get("lang");
+  if (lang !== null) parseLang(lang);
+
+  // The Durable Object trusts these headers, so they are always set here, replacing whatever the browser sent,
   // and the cookie is not passed on.
   const headers = new Headers(request.headers);
   headers.delete("Cookie");
+  headers.set("X-Player-Lang", lang ?? "");
   headers.set("X-Player-Sub", user.sub);
   headers.set("X-Player-Name", encodeURIComponent((await sharedName(env, user)) ?? ""));
   return matchFor(env, code).fetch(new Request(request, { headers }));

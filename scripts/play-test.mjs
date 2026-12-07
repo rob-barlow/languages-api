@@ -119,8 +119,8 @@ async function create(who, body = {}, tag) {
 }
 
 // A connected player: collects every message, and lets a test wait for the next one of a kind.
-function connect(code, who, { origin = ORIGIN } = {}) {
-  const ws = new WebSocket(`${WS_URL}/games/${code}/ws`, { headers: { Cookie: who.cookie, Origin: origin } });
+function connect(code, who, { origin = ORIGIN, lang = "fr" } = {}) {
+  const ws = new WebSocket(`${WS_URL}/games/${code}/ws?lang=${lang}`, { headers: { Cookie: who.cookie, Origin: origin } });
   const inbox = []; // messages not yet read by next()
   const log = []; // every message, in order (for --dump)
   const client = {
@@ -156,10 +156,10 @@ function connect(code, who, { origin = ORIGIN } = {}) {
 }
 
 // Handshakes that the server refuses outright (401 / 403) never become WebSockets; report their status.
-function refusedStatus(code, who, origin) {
+function refusedStatus(code, who, origin, query = "") {
   return new Promise(resolve => {
     const headers = { ...(who && { Cookie: who.cookie }), ...(origin && { Origin: origin }) };
-    const ws = new WebSocket(`${WS_URL}/games/${code}/ws`, { headers });
+    const ws = new WebSocket(`${WS_URL}/games/${code}/ws${query}`, { headers });
     ws.on("unexpected-response", (req, res) => resolve(res.statusCode));
     ws.on("open", () => resolve("opened"));
     ws.on("error", () => {});
@@ -188,6 +188,17 @@ async function checks() {
   ok("the socket from another site: 403", (await refusedStatus(code, host, "https://evil.example")) === 403);
   ok("the socket with no Origin at all: 403", (await refusedStatus(code, host, null)) === 403);
   ok("a code that cannot exist: 404", (await refusedStatus("BAD", host, ORIGIN)) === 404);
+
+  ok("a made-up language: 404", (await refusedStatus(code, host, ORIGIN, "?lang=xx")) === 404);
+
+  // Someone on the wrong language's site is turned away without taking the guest seat.
+  const frenchMatch = await create(host); // its own match: the guest seat gets taken below
+  const wrongSite = connect(frenchMatch, guest, { lang: "es" });
+  const wrongMsg = await wrongSite.next("error");
+  ok("a visitor on another language's site is told which language it is, then closed", wrongMsg.lang === "fr" && (await wrongSite.untilClosed())?.code === 4003, JSON.stringify(wrongMsg));
+  const rightSite = connect(frenchMatch, guest);
+  ok("and they can still join from the right site afterwards (the seat was not taken)", (await rightSite.next("hello")).you === 2);
+  rightSite.close();
 
   const nobody = connect("AAAAAA", host);
   const msg = await nobody.next("error");

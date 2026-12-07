@@ -54,6 +54,8 @@ export class Match extends DurableObject {
     const { 0: client, 1: server } = new WebSocketPair();
     const state = await this.load();
     if (!state) return this.turnAway(client, server, "There is no such match.");
+    const lang = request.headers.get("X-Player-Lang");
+    if (lang && lang !== state.lang) return this.turnAway(client, server, "This match is for another language.", { lang: state.lang });
 
     const joining = join(state, sub, name);
     if (joining.error) return this.turnAway(client, server, joining.error);
@@ -181,9 +183,9 @@ export class Match extends DurableObject {
   }
 
   // Accepts the socket just long enough to say why the person cannot play, then closes it.
-  turnAway(client, server, why) {
+  turnAway(client, server, why, extra) {
     server.accept();
-    server.send(JSON.stringify(messages.error(why)));
+    server.send(JSON.stringify(messages.error(why, extra)));
     server.close(4003, why);
     return new Response(null, { status: 101, webSocket: client });
   }
