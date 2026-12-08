@@ -34,6 +34,7 @@ const routes = [
   route("POST", "/languages/:lang/reports", reports.create),
 
   route("POST", "/languages/:lang/games", games.create),
+  route("GET", "/games/:code", games.find),
   route("GET", "/games/:code/ws", games.socket), // a WebSocket upgrade; checks the Origin itself
 
   route("GET", "/scoreboard", scoreboard.board, { public: true }), // anyone can look; signed-in callers also see "you"

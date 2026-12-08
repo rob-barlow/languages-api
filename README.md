@@ -78,6 +78,7 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | `GET` | `/scoreboard?lang=fr\|it\|es\|all&period=all\|week` | | `{ entries: [{ rank, name, points, you }], you }`. **Public** (works signed out) |
 | `POST` | `/languages/:lang/games` | `{ maxRank?: 100 \| 300 \| 1000 }` | `{ code }`: a new 1v1 match, caller is the host. Any other unfinished match this user hosts is cancelled |
 | `POST` | `/languages/:lang/reports` | `{ verb, mode, dir? \| tense + person, typed }` | `{ ok: true }`: "this answer should have counted", stored for review (a repeat is accepted and ignored; `429` after 20 a day) |
+| `GET` | `/games/:code` | | `{ ok: true }` if that match exists, else `404 "Match not found."` (the join box checks a typed code with this) |
 | `GET` | `/games/:code/ws` | | WebSocket upgrade into the match (see below) |
 | `GET` | `/me/profile` | | `{ displayName, public }` |
 | `PUT` | `/me/profile` | `{ displayName, public }` | the saved profile; `409` if the name is taken |

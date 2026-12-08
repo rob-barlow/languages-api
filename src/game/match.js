@@ -44,6 +44,12 @@ export class Match extends DurableObject {
     return true;
   }
 
+  // Called by the "find a match" endpoint, so the join box can say "not found" before anyone leaves their screen.
+  // -> whether a match with this code exists right now (finished and expired matches clean themselves away).
+  async exists() {
+    return Boolean(await this.load());
+  }
+
   // The host started another match (one unfinished match per host), so this one is closed for both players.
   // `createdAt` guards against a reused code. -> the guest's id if one had joined (so the games row can keep it), or
   // null. A match that finished but whose result was never written gets its

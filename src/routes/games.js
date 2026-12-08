@@ -55,6 +55,15 @@ async function cancelOtherMatches(env, hostSub, keep) {
   }
 }
 
+// GET /games/:code  ->  { ok: true }, or 404 "Match not found."
+// For the join box: it checks a typed code before opening the match. A signed-in player can already try any code by
+// opening the socket, so this tells them nothing new.
+export async function find({ env, params }) {
+  const code = cleanCode(params.code);
+  if (!code || !(await matchFor(env, code).exists())) throw new HttpError(404, "Match not found.");
+  return json({ ok: true });
+}
+
 // GET /games/:code/ws   (a WebSocket upgrade)
 // WebSockets are not covered by CORS, and the session cookie goes along with any page on the parent domain, so the
 // Origin header is checked here before anything is opened (otherwise another site could play as a visitor).

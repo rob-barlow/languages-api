@@ -366,6 +366,21 @@ async function onePerHost() {
   ok("and the guest's seat is still open to them", (await connect(bMatch, hostC).next("hello")).you === 2);
 }
 
+// The join box checks a typed code before anyone leaves their screen.
+async function findMatch() {
+  const ok = scenario("Finding a match by its code");
+  const who = await player("finder");
+  const find = (code, user = who, origin = ORIGIN) =>
+    fetch(`${API}/games/${code}`, { headers: { ...(origin && { Origin: origin }), ...(user && { Cookie: user.cookie }) } });
+  const code = await create(await player("finder-host"), {}, "find");
+  ok("an existing match is found", (await find(code)).status === 200);
+  ok("in any letter case", (await find(code.toLowerCase())).status === 200);
+  const missing = await find("ZZZZZZ");
+  ok("a code nobody made: 404 Match not found", missing.status === 404 && (await missing.json()).error === "Match not found.");
+  ok("a code that cannot be one: 404 too", (await find("nope")).status === 404);
+  ok("signed out: 401", (await find(code, null)).status === 401);
+}
+
 // Reports of wrongly marked answers go through the real Worker and the real migration.
 async function reports() {
   const ok = scenario("Answer reports");
@@ -429,6 +444,7 @@ try {
   await startApi();
   await checks();
   await onePerHost();
+  await findMatch();
   await reports();
   await Promise.all([leadWin(), timeWin(), suddenDeath(), ...(LONG ? [drawByTimeOut()] : [])]);
   await recordedResults();
