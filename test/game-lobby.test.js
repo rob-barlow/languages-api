@@ -122,9 +122,10 @@ test("the other messages: start, score, overtime and end", () => {
   assert.deepEqual(messages.error("Too fast.", { next: 4 }), { type: "error", message: "Too fast.", next: 4 });
 });
 
-test("game settings: the verb pool defaults to 300 and must be 100, 300 or 1000", () => {
+test("game settings: the verb pool defaults to 300 and must be 100, 300, 500 or 1000", () => {
   assert.deepEqual(parseGameSettings({}), { maxRank: 300 });
   assert.deepEqual(parseGameSettings({ maxRank: 100 }), { maxRank: 100 });
+  assert.deepEqual(parseGameSettings({ maxRank: 500 }), { maxRank: 500 });
   assert.deepEqual(parseGameSettings({ maxRank: 1000, other: "ignored" }), { maxRank: 1000 });
   for (const bad of [{ maxRank: 50 }, { maxRank: "300" }, { maxRank: false }, null, [], "x"]) {
     assert.throws(() => parseGameSettings(bad), { status: 400 }, JSON.stringify(bad));

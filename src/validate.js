@@ -133,7 +133,7 @@ export function displayNameProblems(name) {
   return problems;
 }
 
-// Body for POST /languages/:lang/games: { maxRank? } (how common the verbs are: 100, 300 or 1000; default 300).
+// Body for POST /languages/:lang/games: { maxRank? } (how common the verbs are: 100, 300, 500 or 1000; default 300).
 export function parseGameSettings(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Body must be a JSON object.");
   const maxRank = body.maxRank ?? GAME.DEFAULT_POOL;

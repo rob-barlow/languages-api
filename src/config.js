@@ -53,7 +53,7 @@ export const GAME = {
   LEAD_TO_WIN: 5, // being this many correct answers ahead ends the match at once
   MIN_ANSWER_GAP_MS: 500, // a person cannot answer faster; also what makes CARD_COUNT enough
   CARD_COUNT: 120, // (PLAY_MS + SUDDEN_DEATH_MS) / MIN_ANSWER_GAP_MS
-  POOLS: [100, 300, 1000], // the host picks how common the verbs are: ranks 1..pool
+  POOLS: [100, 300, 500, 1000], // the host picks how common the verbs are: ranks 1..pool
   DEFAULT_POOL: 300,
 };
 
