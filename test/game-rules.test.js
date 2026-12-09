@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { GAME } from "../src/config.js";
 import {
   applyAnswer, buildCards, lead, newMatch, nextDeadline, resultFor, scoresFor, startMatch, timeUp,
-  ranksIn,
+  forfeit, ranksIn,
 } from "../src/game/rules.js";
 
 const T0 = 1_000_000; // when the match is started (ms); play begins COUNTDOWN_MS later
@@ -209,4 +209,28 @@ test("cards: same random source, same cards; different source, different cards",
 
 test("the constants agree: 120 cards cover the race plus sudden death at the fastest allowed pace", () => {
   assert.equal(GAME.CARD_COUNT, (GAME.PLAY_MS + GAME.SUDDEN_DEATH_MS) / GAME.MIN_ANSWER_GAP_MS);
+});
+
+test("forfeit: leaving during the race (or its countdown) gives the other player the win, scores unchanged", () => {
+  for (const [leaver, winner] of [[1, 2], [2, 1]]) {
+    let m = started(); // still in the 3-2-1
+    const early = forfeit(m, leaver);
+    assert.equal(early.phase, "finished");
+    assert.deepEqual([early.winner, early.reason], [winner, "forfeit"]);
+    m = applyAnswer(m, 1, { n: 0, correct: true }, START).match;
+    const mid = forfeit(m, leaver);
+    assert.deepEqual([mid.winner, mid.reason, mid.players[0].correct], [winner, "forfeit", 1]);
+    assert.equal(resultFor(mid, winner), "win");
+    assert.equal(resultFor(mid, leaver), "lose");
+  }
+});
+
+test("forfeit: sudden death too; but not before the race is on, and not once it is over", () => {
+  const level = timeUp(started(), started().endsAt);
+  assert.equal(level.phase, "sudden_death");
+  assert.deepEqual([forfeit(level, 2).winner, forfeit(level, 2).reason], [1, "forfeit"]);
+  const waiting = newMatch(buildCards([100]));
+  assert.equal(forfeit(waiting, 1), waiting); // nothing to forfeit: unchanged
+  const over = forfeit(started(), 1);
+  assert.equal(forfeit(over, 2), over); // already decided: the first result stands
 });

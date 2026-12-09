@@ -405,6 +405,38 @@ async function readyAndRematch() {
   await h.next("end");
 }
 
+// Clicking Leave during a race forfeits it: the other player is told and wins.
+async function leaving() {
+  const ok = scenario("Leaving a race");
+  const [host, guest] = await Promise.all([player("fh"), player("fg")]);
+  const code = await create(host, {}, "forfeit");
+  const h = connect(code, host);
+  await h.next("hello");
+  const g = connect(code, guest);
+  await g.next("hello");
+  await h.next("joined");
+  h.send({ type: "leave" });
+  await sleep(400);
+  ok("leaving before the race has started changes nothing", !h.inbox.some(m => m.type === "end") && !g.inbox.some(m => m.type === "end"));
+  readyUp(h, g);
+  const start = await h.next("start");
+  await g.next("start");
+  await untilStart(start);
+  answer(g, 0, true);
+  await g.next("score");
+  await h.next("score");
+  g.send({ type: "leave" });
+  const hEnd = await h.next("end");
+  ok("the other player is told they won, by forfeit, with the scores as they were",
+    hEnd.result === "win" && hEnd.reason === "forfeit" && hEnd.you === 0 && hEnd.them === 1, JSON.stringify(hEnd));
+  const gEnd = await g.next("end");
+  ok("and the leaver's own screen would say they lost", gEnd.result === "lose" && gEnd.reason === "forfeit", JSON.stringify(gEnd));
+  ok("the room closes for both at once (no rematch), without an error message over the result",
+    (await h.untilClosed())?.code === 1000 && (await g.untilClosed())?.code === 1000 && !h.inbox.some(m => m.type === "error") && !g.inbox.some(m => m.type === "error"));
+  const again = connect(code, host);
+  ok("and the match is gone", /no such match/.test((await again.next("error")).message));
+}
+
 // One unfinished match per host: starting a new one closes the old one for everybody in it.
 async function onePerHost() {
   const ok = scenario("One match per host");
@@ -509,6 +541,9 @@ async function recordedResults() {
     { status: "finished", host_correct: 5, guest_correct: 0, winner: "host" },
     { status: "finished", host_correct: 0, guest_correct: 5, winner: "guest" },
   ]), JSON.stringify(rematchRows) + gamesQuery.stderr);
+  const forfeited = game("forfeit");
+  ok("a forfeit is recorded: guest led 1-0 but left, so the host wins by forfeit",
+    same([forfeited.status, forfeited.host_correct, forfeited.guest_correct, forfeited.winner, forfeited.reason], ["finished", 0, 1, "host", "forfeit"]), JSON.stringify(forfeited));
   const reportQuery = spawnSync(
     process.execPath,
     [wranglerBin, "d1", "execute", "languages", "--local", "--persist-to", tmp, "--json", "--command",
@@ -534,7 +569,7 @@ try {
   await onePerHost();
   await findMatch();
   await reports();
-  await Promise.all([leadWin(), timeWin(), suddenDeath(), readyAndRematch(), ...(LONG ? [drawByTimeOut()] : [])]);
+  await Promise.all([leadWin(), timeWin(), suddenDeath(), readyAndRematch(), leaving(), ...(LONG ? [drawByTimeOut()] : [])]);
   await recordedResults();
 } catch (err) {
   failures++;

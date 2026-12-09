@@ -10,7 +10,7 @@ import { DurableObject } from "cloudflare:workers";
 import { completeGame, createRematch, expireGame } from "../db/games.js";
 import { bothReady, join, readyOf, setReady } from "./lobby.js";
 import * as messages from "./messages.js";
-import { applyAnswer, buildCards, newMatch, nextDeadline, startMatch, timeUp } from "./rules.js";
+import { applyAnswer, buildCards, forfeit, newMatch, nextDeadline, startMatch, timeUp } from "./rules.js";
 
 const EXPIRES_AFTER_MS = 10 * 60 * 1000; // a match nobody joins is thrown away after this
 const CLEAN_UP_AFTER_MS = 2 * 60 * 1000; // a finished match stays this long (a refresh still shows the result, and there is time to agree a rematch)
@@ -94,7 +94,8 @@ export class Match extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  // The browser sent something: { type: 'ready', ready: boolean } or an answer { type: 'answer', n, correct }.
+  // The browser sent something: { type: 'ready', ready: boolean }, an answer { type: 'answer', n, correct } or
+  // { type: 'leave' } (the player clicked Leave).
   async webSocketMessage(ws, text) {
     if (typeof text !== "string") return;
     let data;
@@ -104,6 +105,7 @@ export class Match extends DurableObject {
       return ws.send(JSON.stringify(messages.error("Messages must be JSON.")));
     }
     if (data?.type === "ready") return this.onReady(ws, data);
+    if (data?.type === "leave") return this.onLeave(ws);
     if (data?.type !== "answer" || !Number.isInteger(data.n) || typeof data.correct !== "boolean") {
       return ws.send(JSON.stringify(messages.error("Unknown message.")));
     }
@@ -142,6 +144,22 @@ export class Match extends DurableObject {
     }
     await this.save(state);
     this.tellReady(state);
+  }
+
+  // A player clicked Leave. During a race that forfeits it: the other player is told and wins. At any other time
+  // there is nothing to forfeit, so it is ignored (closing the dialog is the browser's business).
+  async onLeave(ws) {
+    const state = await this.load();
+    if (!state) return;
+    const { seat } = ws.deserializeAttachment();
+    const match = forfeit(state.match, seat);
+    if (match === state.match) return;
+    const next = { ...state, match, cleanupAt: Date.now() + CLEAN_UP_AFTER_MS };
+    await this.save(next);
+    this.announceEnd(match);
+    // Nobody is going to play on, so the room closes at once: no rematch. (If the result could not be written, it
+    // stays until the alarm cleans up, which tries once more.)
+    if (await this.record(next)) await this.cleanUp(null);
   }
 
   // Both players want another go: a new game in the same room, with the same players and settings and new cards.
@@ -233,11 +251,14 @@ export class Match extends DurableObject {
     await this.ctx.storage.setAlarm(due);
   }
 
-  // Writes the finished match's result to the games table. The players have already been told the result, so a
-  // database problem must never get in their way: it is logged, and tried once more when the match is cleaned up.
+  // Writes the finished match's result to the games table. -> whether it was written. The players have already
+  // been told the result, so a database problem must never get in their way: it is logged, and tried once more when
+  // the match is cleaned up.
   async record(state) {
     const written = await this.attempt(() => completeGame(this.env.DB, { ...gameKey(state), match: state.match }, Math.floor(Date.now() / 1000)));
-    if (written !== undefined) await this.save({ ...state, recorded: true });
+    if (written === undefined) return false;
+    await this.save({ ...state, recorded: true });
+    return true;
   }
 
   // Runs a database write; -> its result, or undefined (after logging) if it failed.
@@ -250,11 +271,12 @@ export class Match extends DurableObject {
     }
   }
 
-  // Close every connection and forget the match.
+  // Close every connection and forget the match. `why` is sent to the players as an error message; null closes
+  // without one (the players already have the result on screen, and a message would replace it).
   async cleanUp(why) {
     for (const ws of this.ctx.getWebSockets()) {
-      ws.send(JSON.stringify(messages.error(why)));
-      ws.close(1000, why);
+      if (why) ws.send(JSON.stringify(messages.error(why)));
+      ws.close(1000, why ?? "The match is over.");
     }
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();

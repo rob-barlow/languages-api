@@ -147,3 +147,14 @@ test("a rematch is a new open row for the same code, so each game keeps its own 
   // the same (code, createdAt) cannot be used twice
   await assert.rejects(createRematch(db, { code: "ABC234", lang: "fr", settings, hostSub: "host" }, CREATED + 100));
 });
+
+test("a forfeit can be recorded (the reason column accepts it), and the migration kept the old rows", async () => {
+  const db = await setup();
+  await createGame(db, host, { code: "FORFEI", lang: "fr", settings }, CREATED + 5);
+  const match = { ...startMatch(newMatch(buildCards([100])), 0), phase: "finished", winner: 2, reason: "forfeit" };
+  assert.equal(await completeGame(db, { code: "FORFEI", createdAt: CREATED + 5, guestSub: "guest", match }, CREATED + 99), true);
+  const game = await row(db, "FORFEI");
+  assert.deepEqual([game.status, game.winner, game.reason], ["finished", "guest", "forfeit"]);
+  assert.equal((await row(db, "ABC234")).status, "open"); // the table was rebuilt, and this row is still there
+  await assert.rejects(db.prepare("UPDATE games SET reason = 'cheating' WHERE code = 'FORFEI'").run()); // still checked
+});

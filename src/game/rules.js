@@ -10,7 +10,7 @@
 //     suddenEndsAt: ms                   end of sudden death (only once it has begun)
 //     players:    [P1, P2]               each { next, correct, lastAt }: next card index, correct count, last answer time
 //     winner:     1 | 2 | null           set when finished; null with a reason means a draw
-//     reason:     'lead' | 'time' | 'sudden_death' | null
+//     reason:     'lead' | 'time' | 'sudden_death' | 'forfeit' | null
 //   }
 // Players are numbered 1 (the host) and 2 (the guest) everywhere outside the `players` array, which is 0-based.
 //
@@ -93,6 +93,13 @@ export function applyAnswer(match, who, { n, correct }, now) {
     if (lead(updated, who) >= GAME.LEAD_TO_WIN) return { match: finish(updated, who, "lead") };
   }
   return { match: updated };
+}
+
+// Player `who` (1 or 2) clicked Leave during the race: the other player wins. Only while a race is on (the
+// countdown counts); at any other time it changes nothing. The scores stay as they were.
+export function forfeit(match, who) {
+  if (match.phase !== "playing" && match.phase !== "sudden_death") return match;
+  return finish(match, who === 1 ? 2 : 1, "forfeit");
 }
 
 // The alarm went off. If the current phase has run out: the race ends (higher score wins, level goes to

@@ -128,7 +128,7 @@ See [migrations/0001_init.sql](migrations/0001_init.sql) and [migrations/0002_sc
   `new` / `accepted` / `rejected`. One per player per card per answer. Never returned by any endpoint: the owner reviews them
   (see the spec, [language-learning-apps/docs/specs/answer-feedback.md](../language-learning-apps/docs/specs/answer-feedback.md)).
 - `games`: one row per 1v1 match, identified by `(code, created_at)`; created `open`, then completed `finished`
-  (winner and reason) or `expired` by the Durable Object. See [migrations/0004_games.sql](migrations/0004_games.sql).
+  (winner and reason) or `expired` by the Durable Object. See [migrations/0004_games.sql](migrations/0004_games.sql); `0006_forfeit.sql` added the reason `forfeit` (a player clicked Leave during a race, so the other one won).
 
 ## Security model
 
