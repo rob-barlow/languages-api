@@ -13,6 +13,15 @@ export async function createGame(db, host, { code, lang, settings }, createdAt) 
   ]);
 }
 
+// A rematch is a new game in the same room: a new open row for the same code (and so the same players and settings),
+// with a later `createdAt`. The host's user row exists already, from the first game.
+export async function createRematch(db, { code, lang, settings, hostSub }, createdAt) {
+  await db
+    .prepare("INSERT INTO games (code, lang, settings, host_sub, created_at) VALUES (?1, ?2, ?3, ?4, ?5)")
+    .bind(code, lang, JSON.stringify(settings), hostSub, createdAt)
+    .run();
+}
+
 // 'host' | 'guest' | 'draw' for a finished rules.js match.
 const winnerName = winner => (winner === 1 ? "host" : winner === 2 ? "guest" : "draw");
 

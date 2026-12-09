@@ -169,6 +169,8 @@ function refusedStatus(code, who, origin, query = "") {
 // Waits until the match's clock starts (the `start` message carries the server's times).
 const untilStart = start => sleep(Math.max(0, start.startAt - start.serverNow - (Date.now() - start.at)) + 80);
 const untilTime = (start, offsetMs) => sleep(Math.max(0, start.endsAt + offsetMs - start.serverNow - (Date.now() - start.at)));
+// Both players say they are ready (the race starts when the second one does).
+const readyUp = (...clients) => clients.forEach(client => client.send({ type: "ready", ready: true }));
 const answer = (client, n, correct) => client.send({ type: "answer", n, correct });
 
 // ---------------------------------------------------------------- scenarios
@@ -226,6 +228,7 @@ async function leadWin() {
   const gHello = await g.next("hello");
   ok("the guest is seat 2 and sees both names", gHello.you === 2 && gHello.names.join() === "Player 1,Player 2", JSON.stringify(gHello));
   ok("the host is told someone joined", (await h.next("joined")).names[1] === "Player 2");
+  readyUp(h, g);
   const hs = await h.next("start");
   const gs = await g.next("start");
   ok("both get the same 120 cards and times", hs.cards.length === 120 && JSON.stringify(hs.cards) === JSON.stringify(gs.cards) && hs.startAt === gs.startAt && hs.endsAt - hs.startAt === 30000, `${hs.cards.length}`);
@@ -277,6 +280,8 @@ async function timeWin() {
   const h = connect(code, host);
   await h.next("hello");
   const g = connect(code, guest);
+  await g.next("hello");
+  readyUp(h, g);
   const start = await h.next("start");
   await g.next("start");
   await untilStart(start);
@@ -297,6 +302,8 @@ async function suddenDeath() {
   const h = connect(code, host);
   await h.next("hello");
   const g = connect(code, guest);
+  await g.next("hello");
+  readyUp(h, g);
   const start = await h.next("start");
   await g.next("start");
   await untilStart(start);
@@ -321,11 +328,81 @@ async function drawByTimeOut() {
   const h = connect(code, host);
   await h.next("hello");
   const g = connect(code, guest);
+  await g.next("hello");
+  readyUp(h, g);
   const start = await h.next("start");
   await g.next("start");
   const end = await h.next("end", 70000);
   ok("a draw after 60 seconds in all", end.result === "draw" && end.reason === "sudden_death" && end.you === 0, JSON.stringify(end));
   ok("the guest sees a draw too", (await g.next("end")).result === "draw");
+}
+
+// Ready-up before the race, and the rematch after it (the same button, the same flags).
+async function readyAndRematch() {
+  const ok = scenario("Ready-up and rematch");
+  const [host, guest] = await Promise.all([player("rh"), player("rg")]);
+  const code = await create(host, {}, "rematch");
+  const h = connect(code, host);
+  const hHello = await h.next("hello");
+  ok("hello says nobody is ready yet", hHello.ready.you === false && hHello.ready.them === false, JSON.stringify(hHello.ready));
+  const g = connect(code, guest);
+  await g.next("hello");
+  await h.next("joined");
+
+  h.send({ type: "ready", ready: true });
+  const hr = await h.next("ready");
+  const gr = await g.next("ready");
+  ok("one ready: each sees it from their own side", hr.you === true && hr.them === false && gr.you === false && gr.them === true, JSON.stringify([hr, gr]));
+  await sleep(700);
+  ok("and nothing starts with only one of them ready", !h.inbox.some(m => m.type === "start") && !g.inbox.some(m => m.type === "start"));
+
+  h.send({ type: "ready", ready: false });
+  ok("changing your mind is seen by the other", (await g.next("ready")).them === false);
+  await h.next("ready");
+
+  // a player who leaves is no longer ready
+  g.send({ type: "ready", ready: true });
+  await h.next("ready");
+  g.close();
+  const gone = await h.next("ready");
+  ok("someone who disconnects is not ready any more", gone.them === false, JSON.stringify(gone));
+  const g2 = connect(code, guest);
+  const back = await g2.next("hello");
+  ok("and is not ready when they come back", back.ready.you === false, JSON.stringify(back.ready));
+
+  readyUp(h, g2);
+  const first = await h.next("start");
+  await g2.next("start");
+  await untilStart(first);
+  for (let n = 0; n < 5; n++) {
+    answer(h, n, true);
+    await h.next("score");
+    await sleep(600);
+  }
+  ok("the first race ends as usual", (await h.next("end")).result === "win");
+  await g2.next("end");
+
+  // the same button now means "rematch"
+  h.send({ type: "ready", ready: true });
+  const hw = await h.next("ready");
+  const gw = await g2.next("ready");
+  ok("a rematch request is shown to the other player", hw.you === true && gw.them === true, JSON.stringify([hw, gw]));
+  await sleep(500);
+  ok("nothing starts until both want it", !h.inbox.some(m => m.type === "start"));
+  g2.send({ type: "ready", ready: true });
+  const second = await h.next("start");
+  await g2.next("start");
+  ok("both wanting a rematch starts a new race: new times, 120 cards, in the same room",
+    second.cards.length === 120 && second.startAt > first.startAt && second.startAt - second.serverNow >= 2900, JSON.stringify({ ...second, cards: "..." }));
+  await untilStart(second);
+  for (let n = 0; n < 5; n++) {
+    answer(g2, n, true);
+    await g2.next("score");
+    await sleep(600);
+  }
+  const end = await g2.next("end");
+  ok("the rematch has its own result: the scores started from 0 and the guest won", end.result === "win" && end.you === 5 && end.them === 0, JSON.stringify(end));
+  await h.next("end");
 }
 
 // One unfinished match per host: starting a new one closes the old one for everybody in it.
@@ -421,6 +498,17 @@ async function recordedResults() {
   ok("win on time: host, 1-0, reason time", same([time.status, time.host_correct, time.guest_correct, time.winner, time.reason], ["finished", 1, 0, "host", "time"]), JSON.stringify(time));
   const sudden = game("sudden");
   ok("sudden death: the guest wins on the first correct answer, 2-1", same([sudden.status, sudden.host_correct, sudden.guest_correct, sudden.winner, sudden.reason], ["finished", 1, 2, "guest", "sudden_death"]), JSON.stringify(sudden));
+  const gamesQuery = spawnSync(
+    process.execPath,
+    [wranglerBin, "d1", "execute", "languages", "--local", "--persist-to", tmp, "--json", "--command",
+      `SELECT status, host_correct, guest_correct, winner FROM games WHERE code = '${codes.rematch}' ORDER BY created_at`],
+    { encoding: "utf8" },
+  );
+  const rematchRows = gamesQuery.status === 0 ? JSON.parse(gamesQuery.stdout)[0].results : null;
+  ok("a rematch is its own game: two rows for the code, each with its own result", same(rematchRows, [
+    { status: "finished", host_correct: 5, guest_correct: 0, winner: "host" },
+    { status: "finished", host_correct: 0, guest_correct: 5, winner: "guest" },
+  ]), JSON.stringify(rematchRows) + gamesQuery.stderr);
   const reportQuery = spawnSync(
     process.execPath,
     [wranglerBin, "d1", "execute", "languages", "--local", "--persist-to", tmp, "--json", "--command",
@@ -446,7 +534,7 @@ try {
   await onePerHost();
   await findMatch();
   await reports();
-  await Promise.all([leadWin(), timeWin(), suddenDeath(), ...(LONG ? [drawByTimeOut()] : [])]);
+  await Promise.all([leadWin(), timeWin(), suddenDeath(), readyAndRematch(), ...(LONG ? [drawByTimeOut()] : [])]);
   await recordedResults();
 } catch (err) {
   failures++;

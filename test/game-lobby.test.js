@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { GAME } from "../src/config.js";
-import { bothSeated, cleanCode, generateCode, join, CODE_PATTERN } from "../src/game/lobby.js";
+import { bothReady, bothSeated, cleanCode, generateCode, join, readyOf, setReady, CODE_PATTERN } from "../src/game/lobby.js";
 import * as messages from "../src/game/messages.js";
 import { applyAnswer, buildCards, newMatch, startMatch, timeUp } from "../src/game/rules.js";
 import { parseGameSettings } from "../src/validate.js";
@@ -74,7 +74,28 @@ test("names: Player 1 / Player 2 when none is shared, nothing for an empty guest
 test("hello while waiting is short: who you are, the settings and the names", () => {
   assert.deepEqual(messages.hello(fresh(), 1, 5), {
     type: "hello", you: 1, phase: "waiting", settings: { bands: [100, 300] }, names: ["Hana", null],
+    ready: { you: false, them: false },
   });
+});
+
+test("ready: each player sets their own flag; both are needed, and both must have a seat", () => {
+  assert.deepEqual(readyOf(fresh()), [false, false]); // also true of a match stored before ready-up existed
+  const seated = join(fresh(), "guest", "Gus").state;
+  const hostReady = setReady(seated, 1, true);
+  assert.deepEqual(readyOf(hostReady), [true, false]);
+  assert.equal(bothReady(hostReady), false);
+  const both = setReady(hostReady, 2, true);
+  assert.equal(bothReady(both), true);
+  assert.equal(bothReady(setReady(both, 1, false)), false); // changing your mind
+  assert.equal(bothReady({ ...fresh(), ready: [true, true] }), false); // nobody in the guest seat yet
+  assert.deepEqual(readyOf(seated), [false, false]); // setReady left its input alone
+});
+
+test("ready messages are from each player's own point of view, and hello carries them", () => {
+  const state = setReady(join(fresh(), "guest", "Gus").state, 2, true);
+  assert.deepEqual(messages.ready(state, 1), { type: "ready", you: false, them: true });
+  assert.deepEqual(messages.ready(state, 2), { type: "ready", you: true, them: false });
+  assert.deepEqual(messages.hello(state, 1, 5).ready, { you: false, them: true });
 });
 
 test("hello during a match catches a reconnecting player up", () => {

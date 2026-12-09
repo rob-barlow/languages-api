@@ -101,7 +101,9 @@ The board reads the `scores` table; if it ever disagrees with the log, `npm run 
 rebuilds it from `answers`.
 
 **1v1 race.** One `Match` Durable Object per match (`src/game/match.js`), reached by its code over a WebSocket.
-The rules are pure functions in `src/game/rules.js`; the message formats are in the spec. The socket checks the session
+The rules are pure functions in `src/game/rules.js`; the message formats are in the spec. Both players press Ready
+(`{ type: "ready", ready: true }`) before the race starts, and the same message after it means "rematch": when both
+say so, the room starts a new game with a new row in the `games` table. The socket checks the session
 cookie and the `Origin` header (WebSockets are not covered by CORS). Try it with `npm run test:game`: it starts this
 Worker against a fake auth service and plays whole matches (about 40 seconds; add `-- --long` for the draw case,
 or `-- --dump <file>` to save one match's real messages as JSON).

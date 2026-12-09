@@ -2,7 +2,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { completeGame, createGame, expireGame, openGamesOf } from "../src/db/games.js";
+import { completeGame, createGame, createRematch, expireGame, openGamesOf } from "../src/db/games.js";
 import { upsertUser } from "../src/db/users.js";
 import { applyAnswer, buildCards, newMatch, startMatch, timeUp } from "../src/game/rules.js";
 import { createTestDb } from "../test-helpers/d1.js";
@@ -132,4 +132,18 @@ test("the table refuses nonsense: unknown status, winner or reason, and a guest 
   bad("UPDATE games SET winner = 'both'");
   bad("UPDATE games SET reason = 'quit'");
   bad("UPDATE games SET guest_sub = 'nobody'"); // foreign key to users
+});
+
+test("a rematch is a new open row for the same code, so each game keeps its own result", async () => {
+  const db = await setup();
+  await completeGame(db, { code: "ABC234", createdAt: CREATED, guestSub: "guest", match: hostWinsByLead() }, CREATED + 60);
+  await createRematch(db, { code: "ABC234", lang: "fr", settings, hostSub: "host" }, CREATED + 100);
+  const { results } = await db.prepare("SELECT status, created_at FROM games WHERE code = 'ABC234' ORDER BY created_at").all();
+  assert.deepEqual(results.map(r => [r.status, r.created_at]), [["finished", CREATED], ["open", CREATED + 100]]);
+  // the new game can be completed on its own, and the first one is not touched
+  const done = await completeGame(db, { code: "ABC234", createdAt: CREATED + 100, guestSub: "guest", match: hostWinsByLead() }, CREATED + 200);
+  assert.equal(done, true);
+  assert.equal((await completeGame(db, { code: "ABC234", createdAt: CREATED, guestSub: "guest", match: hostWinsByLead() }, CREATED + 300)), false);
+  // the same (code, createdAt) cannot be used twice
+  await assert.rejects(createRematch(db, { code: "ABC234", lang: "fr", settings, hostSub: "host" }, CREATED + 100));
 });

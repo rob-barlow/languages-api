@@ -1,6 +1,7 @@
 // The JSON messages the server sends to a player's browser (spec: versus-game.md, "WebSocket messages").
 // Pure functions of the stored state, so they are easy to test. `seat` is 1 (host) or 2 (guest).
 
+import { readyOf } from "./lobby.js";
 import { resultFor, scoresFor } from "./rules.js";
 
 // Both names, "Player 1" / "Player 2" when someone shares none; null for a guest seat nobody has taken yet.
@@ -11,6 +12,14 @@ export function displayNames(state) {
 // `extra` fields ride along; a refused answer carries `next`, the card the server expects, so the browser can
 // get back in step (it moves on to the next card at once, before the server has confirmed).
 export const error = (message, extra = {}) => ({ type: "error", message, ...extra });
+
+// Who is ready (before the race) or wants a rematch (after it), from this seat's point of view.
+export const readyFor = (state, seat) => {
+  const flags = readyOf(state);
+  return { you: flags[seat - 1], them: flags[2 - seat] };
+};
+
+export const ready = (state, seat) => ({ type: "ready", ...readyFor(state, seat) });
 
 export const joined = state => ({ type: "joined", names: displayNames(state) });
 
@@ -43,7 +52,9 @@ export const end = (match, seat) => ({
 // `next` is the index of the card this player should answer next.
 export function hello(state, seat, now) {
   const { match } = state;
-  const message = { type: "hello", you: seat, phase: match.phase, settings: state.settings, names: displayNames(state) };
+  const message = {
+    type: "hello", you: seat, phase: match.phase, settings: state.settings, names: displayNames(state), ready: readyFor(state, seat),
+  };
   if (match.phase === "waiting") return message;
   return {
     ...message,

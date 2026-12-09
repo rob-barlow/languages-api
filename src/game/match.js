@@ -4,16 +4,16 @@
 // It uses the WebSocket Hibernation API: between messages the object can be evicted from memory, and everything it
 // needs is rebuilt from storage (the match) and from the open sockets (who is connected).
 //
-// Reading order: setup() -> fetch() (someone connects) -> webSocketMessage() (an answer) -> alarm() (time passes).
+// Reading order: setup() -> fetch() (someone connects) -> webSocketMessage() (ready, or an answer) -> alarm() (time passes).
 
 import { DurableObject } from "cloudflare:workers";
-import { completeGame, expireGame } from "../db/games.js";
-import { bothSeated, join } from "./lobby.js";
+import { completeGame, createRematch, expireGame } from "../db/games.js";
+import { bothReady, join, readyOf, setReady } from "./lobby.js";
 import * as messages from "./messages.js";
 import { applyAnswer, buildCards, newMatch, nextDeadline, startMatch, timeUp } from "./rules.js";
 
 const EXPIRES_AFTER_MS = 10 * 60 * 1000; // a match nobody joins is thrown away after this
-const CLEAN_UP_AFTER_MS = 60 * 1000; // a finished match stays this long (so a refresh still shows the result)
+const CLEAN_UP_AFTER_MS = 2 * 60 * 1000; // a finished match stays this long (a refresh still shows the result, and there is time to agree a rematch)
 
 // What the games table needs to find this match's row.
 const gameKey = state => ({ code: state.code, createdAt: state.createdAt, guestSub: state.subs[1] });
@@ -38,6 +38,7 @@ export class Match extends DurableObject {
       subs: [hostSub, null],
       names: [hostName, null],
       match: newMatch(buildCards(settings.bands)),
+      ready: [false, false], // ready to start; once finished, wants a rematch
       expiresAt: Date.now() + EXPIRES_AFTER_MS,
       cleanupAt: null,
     });
@@ -84,21 +85,16 @@ export class Match extends DurableObject {
     // The same player opening a second tab or refreshing takes over; the old connection is closed.
     for (const old of this.ctx.getWebSockets(String(seat))) if (old !== server) old.close(4000, "Opened somewhere else.");
 
-    let current = joining.state;
+    const current = joining.state;
     if (joining.claimed || current.names !== state.names) await this.save(current);
     server.send(JSON.stringify(messages.hello(current, seat, Date.now())));
     if (joining.claimed) this.tell(1, () => messages.joined(current));
 
-    // Both seated and both connected: the clock starts (after the countdown).
-    if (current.match.phase === "waiting" && bothSeated(current) && this.connected(1) && this.connected(2)) {
-      current = { ...current, match: startMatch(current.match, Date.now()) };
-      await this.save(current);
-      this.tellBoth(() => messages.start(current.match, Date.now()));
-    }
+    // Nothing starts here: the race begins when both players have said they are ready (see webSocketMessage).
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  // The browser sent something. The only message is an answer: { type: 'answer', n, correct }.
+  // The browser sent something: { type: 'ready', ready: boolean } or an answer { type: 'answer', n, correct }.
   async webSocketMessage(ws, text) {
     if (typeof text !== "string") return;
     let data;
@@ -107,6 +103,7 @@ export class Match extends DurableObject {
     } catch {
       return ws.send(JSON.stringify(messages.error("Messages must be JSON.")));
     }
+    if (data?.type === "ready") return this.onReady(ws, data);
     if (data?.type !== "answer" || !Number.isInteger(data.n) || typeof data.correct !== "boolean") {
       return ws.send(JSON.stringify(messages.error("Unknown message.")));
     }
@@ -125,6 +122,69 @@ export class Match extends DurableObject {
       this.announceEnd(match);
       await this.record(next);
     }
+  }
+
+  // "I'm ready" / "not ready" (or, once the match is over, "I want a rematch"). Ignored while a race is on.
+  async onReady(ws, data) {
+    if (typeof data.ready !== "boolean") return ws.send(JSON.stringify(messages.error("Unknown message.")));
+    let state = await this.load();
+    if (!state || (state.match.phase !== "waiting" && state.match.phase !== "finished")) return;
+    const { seat } = ws.deserializeAttachment();
+    state = setReady(state, seat, data.ready);
+
+    if (bothReady(state) && this.connected(1) && this.connected(2)) {
+      if (state.match.phase === "waiting") {
+        state = { ...state, ready: [false, false], match: startMatch(state.match, Date.now()) };
+        await this.save(state);
+        return this.tellBoth(() => messages.start(state.match, Date.now()));
+      }
+      return this.rematch(state);
+    }
+    await this.save(state);
+    this.tellReady(state);
+  }
+
+  // Both players want another go: a new game in the same room, with the same players and settings and new cards.
+  // The old result is written first (never lost), and the new game gets its own row in the games table.
+  async rematch(state) {
+    if (!state.recorded) await this.record(state);
+    const now = Date.now();
+    const createdAt = Math.max(Math.floor(now / 1000), state.createdAt + 1); // (code, createdAt) must be new
+    const next = {
+      ...state,
+      createdAt,
+      recorded: false,
+      ready: [false, false],
+      match: startMatch(newMatch(buildCards(state.settings.bands)), now),
+      cleanupAt: null,
+    };
+    await this.attempt(() => createRematch(this.env.DB, { code: state.code, lang: state.lang, settings: state.settings, hostSub: state.subs[0] }, createdAt));
+    await this.save(next);
+    this.tellBoth(() => messages.start(next.match, now));
+  }
+
+  // A player's last connection closed. Someone who is not here cannot be ready, so tell the other player.
+  async webSocketClose(ws) {
+    try {
+      ws.close(); // finish the closing handshake
+    } catch {
+      // already closed
+    }
+    const state = await this.load();
+    if (!state || (state.match.phase !== "waiting" && state.match.phase !== "finished")) return;
+    const attachment = ws.deserializeAttachment();
+    if (!attachment) return;
+    const { seat } = attachment;
+    const stillHere = this.ctx.getWebSockets(String(seat)).some(other => other !== ws);
+    if (stillHere || !readyOf(state)[seat - 1]) return;
+    const next = setReady(state, seat, false);
+    await this.save(next);
+    this.tellReady(next);
+  }
+
+  tellReady(state) {
+    this.tell(1, () => messages.ready(state, 1));
+    this.tell(2, () => messages.ready(state, 2));
   }
 
   // Time has passed: the race, or sudden death, or the waiting, or the post-match wait may be over.
