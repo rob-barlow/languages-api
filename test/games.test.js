@@ -10,13 +10,13 @@ import { createTestDb } from "../test-helpers/d1.js";
 const host = { sub: "host", name: "Hana", picture: null };
 const guest = { sub: "guest", name: "Gus", picture: null };
 const CREATED = 1_800_000_000;
-const settings = { maxRank: 300 };
+const settings = { bands: [100, 300] };
 
 const row = (db, code = "ABC234") => db.prepare("SELECT * FROM games WHERE code = ?1").bind(code).first();
 
 // A finished rules.js match: the host won by 5 ahead.
 function hostWinsByLead() {
-  let match = startMatch(newMatch(buildCards(300)), 0);
+  let match = startMatch(newMatch(buildCards([100, 300])), 0);
   for (let i = 0; i < 5; i++) {
     const at = match.startAt + i * 600;
     match = applyAnswer(match, 1, { n: i, correct: true }, at).match;
@@ -65,7 +65,7 @@ test("finishing a match records both scores, the winner, the reason and the gues
 test("a draw is recorded as a draw, and a guest win as 'guest'", async () => {
   const db = await setup();
   await createGame(db, host, { code: "DRAW22", lang: "es", settings }, CREATED);
-  const started = startMatch(newMatch(buildCards(300)), 0);
+  const started = startMatch(newMatch(buildCards([100, 300])), 0);
   const sudden = timeUp(started, started.endsAt);
   const draw = timeUp(sudden, sudden.suddenEndsAt);
   await completeGame(db, { code: "DRAW22", createdAt: CREATED, guestSub: "guest", match: draw }, CREATED + 70);

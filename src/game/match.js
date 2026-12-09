@@ -37,7 +37,7 @@ export class Match extends DurableObject {
       settings,
       subs: [hostSub, null],
       names: [hostName, null],
-      match: newMatch(buildCards(settings.maxRank)),
+      match: newMatch(buildCards(settings.bands)),
       expiresAt: Date.now() + EXPIRES_AFTER_MS,
       cleanupAt: null,
     });

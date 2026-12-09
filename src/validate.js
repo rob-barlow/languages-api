@@ -133,12 +133,21 @@ export function displayNameProblems(name) {
   return problems;
 }
 
-// Body for POST /languages/:lang/games: { maxRank? } (how common the verbs are: 100, 300, 500 or 1000; default 300).
+// Body for POST /languages/:lang/games: { bands? } where bands is a non-empty list of the verb bands to use, each
+// named by its last rank (100, 300, 500 or 1000: 1-100, 101-300, ...); default [100, 300]. The older { maxRank }
+// ("the top N") is still understood so a site that has not been redeployed keeps working.
 export function parseGameSettings(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Body must be a JSON object.");
-  const maxRank = body.maxRank ?? GAME.DEFAULT_POOL;
-  if (!GAME.POOLS.includes(maxRank)) throw new HttpError(400, `maxRank must be one of: ${GAME.POOLS.join(", ")}.`);
-  return { maxRank };
+  let bands = body.bands;
+  if (bands === undefined && body.maxRank !== undefined) {
+    if (!GAME.BANDS.includes(body.maxRank)) throw new HttpError(400, `maxRank must be one of: ${GAME.BANDS.join(", ")}.`);
+    bands = GAME.BANDS.filter(to => to <= body.maxRank);
+  }
+  if (bands === undefined) bands = GAME.DEFAULT_BANDS;
+  if (!Array.isArray(bands) || bands.length === 0 || !bands.every(to => GAME.BANDS.includes(to))) {
+    throw new HttpError(400, `bands must be a list of one or more of: ${GAME.BANDS.join(", ")}.`);
+  }
+  return { bands: GAME.BANDS.filter(to => bands.includes(to)) }; // sorted, no repeats
 }
 
 // Body for POST /answers/import: { points } (a whole number; the cap is applied by the caller).

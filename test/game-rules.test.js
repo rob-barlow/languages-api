@@ -5,13 +5,14 @@ import assert from "node:assert/strict";
 import { GAME } from "../src/config.js";
 import {
   applyAnswer, buildCards, lead, newMatch, nextDeadline, resultFor, scoresFor, startMatch, timeUp,
+  ranksIn,
 } from "../src/game/rules.js";
 
 const T0 = 1_000_000; // when the match is started (ms); play begins COUNTDOWN_MS later
 const START = T0 + GAME.COUNTDOWN_MS;
 const GAP = GAME.MIN_ANSWER_GAP_MS;
 
-const started = () => startMatch(newMatch(buildCards(300)), T0);
+const started = () => startMatch(newMatch(buildCards([100, 300])), T0);
 
 // Plays a list of answers "who:c" (correct) or "who:w" (wrong), each GAP+1 ms after that player's previous answer
 // (the first at START). Returns the match after them; a refusal fails the test, so a move that should be refused
@@ -166,25 +167,34 @@ test("applyAnswer never changes the match it was given", () => {
   assert.deepEqual(m, copy);
 });
 
-test("cards: 120 ranks within the pool", () => {
-  for (const pool of GAME.POOLS) {
-    const cards = buildCards(pool);
+test("ranksIn: each band is the ranks after the previous band, up to its own name", () => {
+  assert.deepEqual(ranksIn([100]), Array.from({ length: 100 }, (_, i) => i + 1));
+  assert.deepEqual(ranksIn([300]), Array.from({ length: 200 }, (_, i) => i + 101));
+  assert.deepEqual(ranksIn([500, 100]).length, 100 + 200); // bands 1-100 and 301-500, whatever order they come in
+  assert.equal(ranksIn([100, 500]).includes(200), false);
+  assert.equal(ranksIn(GAME.BANDS).length, 1000);
+});
+
+test("cards: 120 ranks within the ticked bands", () => {
+  for (const bands of [[100], [300], [500], [1000], [100, 500], [300, 1000], GAME.BANDS]) {
+    const cards = buildCards(bands);
+    const pool = new Set(ranksIn(bands));
     assert.equal(cards.length, GAME.CARD_COUNT);
-    assert.ok(cards.every(rank => Number.isInteger(rank) && rank >= 1 && rank <= pool), `pool ${pool}`);
+    assert.ok(cards.every(rank => pool.has(rank)), `bands ${bands}`);
   }
 });
 
 test("cards: no verb twice in a row, even across a reshuffle (Top 100 needs one)", () => {
   for (let run = 0; run < 200; run++) {
-    const cards = buildCards(100);
+    const cards = buildCards([100]);
     for (let i = 1; i < cards.length; i++) assert.notEqual(cards[i], cards[i - 1], `run ${run}, position ${i}`);
   }
 });
 
 test("cards: within one pass of the pool no verb repeats", () => {
-  const cards = buildCards(300);
+  const cards = buildCards([100, 300]);
   assert.equal(new Set(cards).size, GAME.CARD_COUNT); // 120 < 300, so all different
-  const top100 = buildCards(100);
+  const top100 = buildCards([100]);
   assert.equal(new Set(top100.slice(0, 100)).size, 100); // the first full deal uses every verb once
 });
 
@@ -193,8 +203,8 @@ test("cards: same random source, same cards; different source, different cards",
     let x = 12345;
     return () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648);
   };
-  assert.deepEqual(buildCards(300, seeded()), buildCards(300, seeded()));
-  assert.notDeepEqual(buildCards(300, seeded()), buildCards(300));
+  assert.deepEqual(buildCards([100, 300], seeded()), buildCards([100, 300], seeded()));
+  assert.notDeepEqual(buildCards([100, 300], seeded()), buildCards([100, 300]));
 });
 
 test("the constants agree: 120 cards cover the race plus sudden death at the fastest allowed pace", () => {

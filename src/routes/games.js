@@ -18,7 +18,7 @@ async function sharedName(env, user) {
   return profile.public ? profile.displayName : null;
 }
 
-// POST /languages/:lang/games   body { maxRank? }  ->  { code }
+// POST /languages/:lang/games   body { bands? }  ->  { code }
 // Creates a match with the caller as host. Share the code (inside a link) with the opponent.
 export async function create({ request, env, params, user }) {
   const lang = parseLang(params.lang);

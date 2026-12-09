@@ -10,10 +10,10 @@ import { parseGameSettings } from "../src/validate.js";
 
 const fresh = () => ({
   lang: "fr",
-  settings: { maxRank: 300 },
+  settings: { bands: [100, 300] },
   subs: ["host", null],
   names: ["Hana", null],
-  match: newMatch(buildCards(300)),
+  match: newMatch(buildCards([100, 300])),
   expiresAt: 0,
   cleanupAt: null,
 });
@@ -73,7 +73,7 @@ test("names: Player 1 / Player 2 when none is shared, nothing for an empty guest
 
 test("hello while waiting is short: who you are, the settings and the names", () => {
   assert.deepEqual(messages.hello(fresh(), 1, 5), {
-    type: "hello", you: 1, phase: "waiting", settings: { maxRank: 300 }, names: ["Hana", null],
+    type: "hello", you: 1, phase: "waiting", settings: { bands: [100, 300] }, names: ["Hana", null],
   });
 });
 
@@ -122,12 +122,14 @@ test("the other messages: start, score, overtime and end", () => {
   assert.deepEqual(messages.error("Too fast.", { next: 4 }), { type: "error", message: "Too fast.", next: 4 });
 });
 
-test("game settings: the verb pool defaults to 300 and must be 100, 300, 500 or 1000", () => {
-  assert.deepEqual(parseGameSettings({}), { maxRank: 300 });
-  assert.deepEqual(parseGameSettings({ maxRank: 100 }), { maxRank: 100 });
-  assert.deepEqual(parseGameSettings({ maxRank: 500 }), { maxRank: 500 });
-  assert.deepEqual(parseGameSettings({ maxRank: 1000, other: "ignored" }), { maxRank: 1000 });
-  for (const bad of [{ maxRank: 50 }, { maxRank: "300" }, { maxRank: false }, null, [], "x"]) {
+test("game settings: bands default to the top 300 and must be a non-empty subset of 100, 300, 500, 1000", () => {
+  assert.deepEqual(parseGameSettings({}), { bands: [100, 300] });
+  assert.deepEqual(parseGameSettings({ bands: [100] }), { bands: [100] });
+  assert.deepEqual(parseGameSettings({ bands: [500, 100, 500] }), { bands: [100, 500] }); // sorted, no repeats
+  assert.deepEqual(parseGameSettings({ bands: [1000], other: "ignored" }), { bands: [1000] });
+  // the older "top N" form is still understood
+  assert.deepEqual(parseGameSettings({ maxRank: 500 }), { bands: [100, 300, 500] });
+  for (const bad of [{ maxRank: 50 }, { maxRank: "300" }, { bands: [] }, { bands: [50] }, { bands: "100" }, { bands: [100, "300"] }, { bands: null }, null, [], "x"]) {
     assert.throws(() => parseGameSettings(bad), { status: 400 }, JSON.stringify(bad));
   }
 });

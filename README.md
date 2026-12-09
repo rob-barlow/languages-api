@@ -76,7 +76,7 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | `GET` | `/languages/:lang/score` | | `{ total, week }` (this user's points) |
 | `POST` | `/languages/:lang/answers/import` | `{ points }` | `{ imported, total }`. One-off, capped at 150,000, all-time only; `409` if already done |
 | `GET` | `/scoreboard?lang=fr\|it\|es\|all&period=all\|week` | | `{ entries: [{ rank, name, points, you }], you }`. **Public** (works signed out) |
-| `POST` | `/languages/:lang/games` | `{ maxRank?: 100 | 300 | 500 | 1000\| 300 \| 1000 }` | `{ code }`: a new 1v1 match, caller is the host. Any other unfinished match this user hosts is cancelled |
+| `POST` | `/languages/:lang/games` | `{ bands?: [100, 300, 500, 1000] }` (any non-empty subset: the verb ranks 1-100, 101-300, 301-500, 501-1000; default `[100, 300]`; the older `maxRank` is still accepted) | `{ code }`: a new 1v1 match, caller is the host. Any other unfinished match this user hosts is cancelled |
 | `POST` | `/languages/:lang/reports` | `{ verb, mode, dir? \| tense + person, typed }` | `{ ok: true }`: "this answer should have counted", stored for review (a repeat is accepted and ignored; `429` after 20 a day) |
 | `GET` | `/games/:code` | | `{ ok: true }` if that match exists, else `404 "Match not found."` (the join box checks a typed code with this) |
 | `GET` | `/games/:code/ws` | | WebSocket upgrade into the match (see below) |

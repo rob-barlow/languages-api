@@ -107,10 +107,22 @@ export function timeUp(match, now) {
   return match;
 }
 
-// The cards for a match: GAME.CARD_COUNT verb ranks drawn from 1..pool. The pool is shuffled and dealt in order;
-// if more cards are needed than the pool holds (Top 100 needs 120), it is shuffled again and dealt on, never
+// Every verb rank in the ticked bands. A band is named by its last rank (GAME.BANDS), so [100, 500] is
+// ranks 1-100 and 301-500.
+export function ranksIn(bands) {
+  const ranks = [];
+  GAME.BANDS.forEach((to, i) => {
+    if (!bands.includes(to)) return;
+    for (let rank = (i ? GAME.BANDS[i - 1] : 0) + 1; rank <= to; rank++) ranks.push(rank);
+  });
+  return ranks;
+}
+
+// The cards for a match: GAME.CARD_COUNT verb ranks drawn from the ticked bands. The pool is shuffled and dealt in
+// order; if more cards are needed than the pool holds (Top 100 needs 120), it is shuffled again and dealt on, never
 // repeating the verb that came just before. `random` returns a number in [0, 1) (inject one in tests).
-export function buildCards(pool, random = Math.random) {
+export function buildCards(bands, random = Math.random) {
+  const pool = ranksIn(bands);
   const cards = [];
   while (cards.length < GAME.CARD_COUNT) {
     const deal = shuffled(pool, random);
@@ -121,9 +133,9 @@ export function buildCards(pool, random = Math.random) {
   return cards.slice(0, GAME.CARD_COUNT);
 }
 
-// A shuffled copy of the ranks 1..pool (Fisher-Yates).
+// A shuffled copy of the ranks (Fisher-Yates).
 function shuffled(pool, random) {
-  const ranks = Array.from({ length: pool }, (_, i) => i + 1);
+  const ranks = [...pool];
   for (let i = ranks.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
     [ranks[i], ranks[j]] = [ranks[j], ranks[i]];

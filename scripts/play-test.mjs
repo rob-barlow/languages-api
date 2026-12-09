@@ -179,9 +179,9 @@ async function checks() {
 
   ok("creating without signing in: 401", (await post("/languages/fr/games", null, {})).status === 401);
   ok("creating from another site: 403", (await post("/languages/fr/games", host, {}, "https://evil.example")).status === 403);
-  ok("a bad verb pool: 400", (await post("/languages/fr/games", host, { maxRank: 7 })).status === 400);
+  ok("a bad verb pool: 400", (await post("/languages/fr/games", host, { bands: [7] })).status === 400);
   ok("an unknown language: 404", (await post("/languages/xx/games", host, {})).status === 404);
-  const code = await create(host, { maxRank: 100 }, "unplayed");
+  const code = await create(host, { bands: [100] }, "unplayed");
   ok("a match code is six safe characters", /^[A-HJKMNP-Z2-9]{6}$/.test(code), code);
   ok("the default pool works too", /^[A-HJKMNP-Z2-9]{6}$/.test(await create(other)));
 
@@ -207,7 +207,7 @@ async function checks() {
 
   const first = connect(code.toLowerCase(), host); // codes are not case sensitive
   const hello = await first.next("hello");
-  ok("the host is seat 1, waiting, with the settings and a default name", hello.you === 1 && hello.phase === "waiting" && hello.settings.maxRank === 100 && hello.names[0] === "Player 1" && hello.names[1] === null, JSON.stringify(hello));
+  ok("the host is seat 1, waiting, with the settings and a default name", hello.you === 1 && hello.phase === "waiting" && JSON.stringify(hello.settings.bands) === "[100]" && hello.names[0] === "Player 1" && hello.names[1] === null, JSON.stringify(hello));
   first.close();
 
   const named = await player("named", "rob@private.example"); // the account name must never be shown
