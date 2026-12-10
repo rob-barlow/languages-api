@@ -79,6 +79,18 @@ test("countCardToday counts only today's correct answers to that exact card", as
   assert.equal(await countCardToday(db, "u1", "fr", { ...conj, tense: "futur" }, NOW), 0);
 });
 
+test("countCardToday keeps typed and multiple choice answers to the same card apart", async () => {
+  const db = createTestDb();
+  const choice = { ...meaning, format: "choice" };
+  await recordAnswer(db, user, "fr", meaning, 100, NOW - 30); // no format given: typed
+  await recordAnswer(db, user, "fr", { ...meaning, format: "typed" }, 100, NOW - 20);
+  await recordAnswer(db, user, "fr", choice, 50, NOW - 10);
+  assert.equal(await countCardToday(db, "u1", "fr", meaning, NOW), 2);
+  assert.equal(await countCardToday(db, "u1", "fr", choice, NOW), 1);
+  const row = await db.prepare("SELECT format, points FROM answers WHERE points = 50").first();
+  assert.deepEqual({ ...row }, { format: "choice", points: 50 }); // the log keeps how it was answered
+});
+
 test("a failed batch leaves nothing half-written", async () => {
   const db = createTestDb();
   await assert.rejects(recordAnswer(db, user, "fr", { ...meaning, mode: "nonsense" }, 100, NOW)); // violates the CHECK

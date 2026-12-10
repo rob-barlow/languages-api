@@ -19,16 +19,17 @@ export async function countRecent(db, sub, now) {
 }
 
 // How many correct answers this user has already given to this same card since 00:00 UTC today (for the
-// per-card cap). `IS` rather than `=` because dir or tense is NULL for the mode they do not apply to.
+// per-card cap). `IS` rather than `=` because dir or tense is NULL for the mode they do not apply to. Typed and
+// multiple choice answers to the same card are counted separately: the cap is on how often a card is ground in one way.
 // Two answers arriving at the very same moment can both see the same count; the daily limit bounds that.
 export async function countCardToday(db, sub, lang, answer, now) {
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS n FROM answers
-       WHERE user_sub = ?1 AND lang = ?2 AND verb = ?3 AND mode = ?4 AND dir IS ?5 AND tense IS ?6
-         AND correct = 1 AND source = 'answer' AND created_at >= ?7`,
+       WHERE user_sub = ?1 AND lang = ?2 AND verb = ?3 AND mode = ?4 AND dir IS ?5 AND tense IS ?6 AND format = ?7
+         AND correct = 1 AND source = 'answer' AND created_at >= ?8`,
     )
-    .bind(sub, lang, answer.verb, answer.mode, answer.dir, answer.tense, dayStart(now))
+    .bind(sub, lang, answer.verb, answer.mode, answer.dir, answer.tense, answer.format ?? "typed", dayStart(now))
     .first();
   return row.n;
 }
@@ -40,10 +41,10 @@ export async function recordAnswer(db, user, lang, answer, points, now) {
     upsertUser(db, user),
     db
       .prepare(
-        `INSERT INTO answers (user_sub, lang, verb, mode, dir, tense, correct, points, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+        `INSERT INTO answers (user_sub, lang, verb, mode, dir, tense, format, correct, points, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
       )
-      .bind(user.sub, lang, answer.verb, answer.mode, answer.dir, answer.tense, answer.correct ? 1 : 0, points, now),
+      .bind(user.sub, lang, answer.verb, answer.mode, answer.dir, answer.tense, answer.format ?? "typed", answer.correct ? 1 : 0, points, now),
   ];
 
   if (points > 0) {

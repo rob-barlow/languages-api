@@ -1,7 +1,7 @@
 // Input validation. Pure functions that throw HttpError, so they are easy to unit test.
 
 import {
-  LANGS, PILES, VERB_PATTERN, MAX_IMPORT_ENTRIES, MODES, DIRS, TENSE_PATTERN, PERIODS,
+  LANGS, PILES, VERB_PATTERN, MAX_IMPORT_ENTRIES, MODES, DIRS, FORMATS, TENSE_PATTERN, PERIODS,
   DISPLAY_NAME_MIN, DISPLAY_NAME_MAX, DISPLAY_NAME_PATTERN, MAX_IMPORT_REQUEST_POINTS, GAME,
   MAX_REPORTED_ANSWER_LENGTH, PERSON_COUNT,
 } from "./config.js";
@@ -44,26 +44,30 @@ export function parseImportBody(body) {
   return entries.map(([verb, pile]) => [checkVerb(verb), parsePile(pile)]);
 }
 
-// Body for POST /answers: { verb, mode, dir?, tense?, correct, correction? }
+// Body for POST /answers: { verb, mode, dir?, tense?, format?, correct, correction? }
 //   meaning questions need `dir` (and must not have `tense`); conjugation questions need `tense` (and no `dir`).
-// Returns a clean { verb, mode, dir, tense, correct } with null for the field that does not apply.
+//   `format` is 'typed' (the default) or 'choice' (picked from options); only meaning questions can be 'choice'.
+// Returns a clean { verb, mode, dir, tense, format, correct } with null for the field that does not apply.
 export function parseAnswerBody(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Body must be a JSON object.");
   const { verb, mode, dir, tense, correct } = body;
+  const format = body.format === undefined ? "typed" : body.format;
 
   if (typeof verb !== "string") throw new HttpError(400, "verb is required.");
   checkVerb(verb);
   if (!MODES.includes(mode)) throw new HttpError(400, `mode must be one of: ${MODES.join(", ")}.`);
+  if (!FORMATS.includes(format)) throw new HttpError(400, `format must be one of: ${FORMATS.join(", ")}.`);
   if (typeof correct !== "boolean") throw new HttpError(400, "correct must be true or false.");
 
   if (mode === "meaning") {
     if (!DIRS.includes(dir)) throw new HttpError(400, `dir must be one of: ${DIRS.join(", ")}.`);
     if (tense !== undefined) throw new HttpError(400, "tense only applies to conjugation answers.");
-    return { verb, mode, dir, tense: null, correct };
+    return { verb, mode, dir, tense: null, format, correct };
   }
+  if (format !== "typed") throw new HttpError(400, "format only applies to meaning answers.");
   if (typeof tense !== "string" || !TENSE_PATTERN.test(tense)) throw new HttpError(400, "tense is required for conjugation answers.");
   if (dir !== undefined) throw new HttpError(400, "dir only applies to meaning answers.");
-  return { verb, mode, dir: null, tense, correct };
+  return { verb, mode, dir: null, tense, format: "typed", correct };
 }
 
 // Body for POST /reports: { verb, mode, dir? | tense + person, typed }. Returns a clean

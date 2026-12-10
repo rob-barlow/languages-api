@@ -72,7 +72,7 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | `DELETE` | `/languages/:lang/piles/:verb` | | `{ ok: true }` (takes the verb out of its pile) |
 | `DELETE` | `/languages/:lang/piles` | | `{ ok: true }` (reset all progress in that language) |
 | `POST` | `/languages/:lang/piles/import` | `{ "piles": { "être": "always", ... } }` | `{ imported, skipped }` |
-| `POST` | `/languages/:lang/answers` | `{ verb, mode, dir?, tense?, correct }` | `{ awarded, total }` |
+| `POST` | `/languages/:lang/answers` | `{ verb, mode, dir?, tense?, format?, correct }` | `{ awarded, total }` |
 | `GET` | `/languages/:lang/score` | | `{ total, week }` (this user's points) |
 | `POST` | `/languages/:lang/answers/import` | `{ points }` | `{ imported, total }`. One-off, capped at 150,000, all-time only; `409` if already done |
 | `GET` | `/scoreboard?lang=fr\|it\|es\|all&period=all\|week` | | `{ entries: [{ rank, name, points, you }], you }`. **Public** (works signed out) |
@@ -89,7 +89,7 @@ piles win: only verbs the user has no pile for are added. Send verbs in the URL 
 (`%C3%AAtre`); `encodeURIComponent` does this.
 
 **Points.** `POST .../answers` logs one answer; the server decides the points (100 for a correct meaning
-into English, 150 out of English, 100 for conjugation, 0 for wrong answers) and never trusts a score from the
+into English, 150 out of English, 100 for conjugation, 50 for a meaning question picked from options (`format: "choice"`, either way round), 0 for wrong answers) and never trusts a score from the
 client. The same card pays in full for its first 3 correct answers each UTC day, then 10%; the reply's
 `awarded` says what was actually paid. `mode` is `meaning` (needs `dir`: `fr-en` or `en-fr`) or `conj` (needs `tense`). Limits: 30 answers a
 minute and 1,000 a day (`429`). Weeks run Monday 00:00 UTC. Design and decisions:
@@ -122,7 +122,7 @@ See [migrations/0001_init.sql](migrations/0001_init.sql) and [migrations/0002_sc
   `name` and `picture` when a user saves something. `name` and `email` are private: never return them to other users.
 - `piles (user_sub, lang, verb, pile, updated_at)`: primary key `(user_sub, lang, verb)`. No row means
   the verb is not sorted yet.
-- `answers`: append-only log, one row per answer, with the points awarded. The source of truth.
+- `answers`: append-only log, one row per answer, with the points awarded. The source of truth. `format` is `typed` or `choice` (a meaning question picked from options, `0007_answer_format.sql`).
 - `scores (user_sub, lang, total, week_start, week_points)`: running totals the scoreboards read; rebuildable from `answers`.
 - `profiles (user_sub, display_name, public)`: opt-in public name for the scoreboard; the only name ever shown.
 - `answer_reports`: a player's report that `typed` should count for a card (verb, mode, dir or tense + person), status

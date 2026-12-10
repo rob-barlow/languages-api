@@ -10,9 +10,11 @@ export const PILES = ["dont", "sometimes", "always"];
 export const POINTS = {
   meaning: { "fr-en": 100, "en-fr": 150 }, // translating *into* the language is harder, so it pays more
   conj: 100,
+  choice: 50, // a meaning question answered by picking from a few options (either direction): easier than typing, so half
 };
 export const MODES = ["meaning", "conj"];
 export const DIRS = ["fr-en", "en-fr"]; // the codes are historical; they apply to every language
+export const FORMATS = ["typed", "choice"]; // how a meaning question was answered; conjugation is always typed
 
 // A tense key such as "presente" or "passato_prossimo".
 export const TENSE_PATTERN = /^[a-z_]{1,32}$/;

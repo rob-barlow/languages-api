@@ -8,6 +8,14 @@ test("points: 100 for a meaning into English, 150 out of English, 100 for conjug
   assert.equal(pointsFor({ mode: "conj", dir: null, correct: true }), 100);
 });
 
+test("points: a meaning question picked from options pays 50 either way, and only when right", () => {
+  assert.equal(pointsFor({ mode: "meaning", dir: "fr-en", format: "choice", correct: true }), 50);
+  assert.equal(pointsFor({ mode: "meaning", dir: "en-fr", format: "choice", correct: true }), 50);
+  assert.equal(pointsFor({ mode: "meaning", dir: "en-fr", format: "choice", correct: false }), 0);
+  assert.equal(pointsFor({ mode: "meaning", dir: "en-fr", format: "typed", correct: true }), 150); // typed is as before
+  assert.equal(applyDailyCardCap(pointsFor({ mode: "meaning", dir: "fr-en", format: "choice", correct: true }), 3), 5); // 10% after 3
+});
+
 test("points: wrong answers earn nothing", () => {
   assert.equal(pointsFor({ mode: "meaning", dir: "en-fr", correct: false }), 0);
   assert.equal(pointsFor({ mode: "conj", dir: null, correct: false }), 0);

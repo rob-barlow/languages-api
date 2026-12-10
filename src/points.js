@@ -6,9 +6,11 @@ const DAY = 86400;
 const WEEK = 7 * DAY;
 const FIRST_MONDAY = 4 * DAY; // 1970-01-05 00:00 UTC, the first Monday after the Unix epoch
 
-// Points for one answer. `answer` is { mode, dir, correct } (already validated).
-export function pointsFor({ mode, dir, correct }) {
+// Points for one answer. `answer` is { mode, dir, format, correct } (already validated). A meaning question picked from
+// options pays the same whichever way it goes; format is 'typed' when absent.
+export function pointsFor({ mode, dir, format = "typed", correct }) {
   if (!correct) return 0;
+  if (format === "choice") return POINTS.choice;
   return mode === "meaning" ? POINTS.meaning[dir] : POINTS.conj;
 }
 

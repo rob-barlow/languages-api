@@ -53,9 +53,18 @@ test("import body: converts to [verb, pile] pairs and validates every entry", ()
 
 test("answers: meaning needs a direction, conjugation needs a tense", () => {
   assert.deepEqual(parseAnswerBody({ verb: "être", mode: "meaning", dir: "en-fr", correct: true }),
-    { verb: "être", mode: "meaning", dir: "en-fr", tense: null, correct: true });
+    { verb: "être", mode: "meaning", dir: "en-fr", tense: null, format: "typed", correct: true });
   assert.deepEqual(parseAnswerBody({ verb: "ser", mode: "conj", tense: "preterito", correct: false }),
-    { verb: "ser", mode: "conj", dir: null, tense: "preterito", correct: false });
+    { verb: "ser", mode: "conj", dir: null, tense: "preterito", format: "typed", correct: false });
+});
+
+test("answers: format is typed by default, or choice for a meaning question", () => {
+  assert.equal(parseAnswerBody({ verb: "être", mode: "meaning", dir: "fr-en", format: "choice", correct: true }).format, "choice");
+  assert.equal(parseAnswerBody({ verb: "être", mode: "meaning", dir: "fr-en", format: "typed", correct: true }).format, "typed");
+  const bad = body => assert.equal(status(() => parseAnswerBody(body)), 400);
+  bad({ verb: "être", mode: "meaning", dir: "fr-en", format: "tick", correct: true });
+  bad({ verb: "être", mode: "meaning", dir: "fr-en", format: null, correct: true });
+  bad({ verb: "être", mode: "conj", tense: "presente", format: "choice", correct: true }); // conjugation is always typed
 });
 
 test("answers: bad bodies are rejected", () => {
