@@ -162,3 +162,9 @@ test("game settings: dir is the language into English by default, or English int
     assert.throws(() => parseGameSettings(bad), { status: 400 }, JSON.stringify(bad));
   }
 });
+
+test("the head-to-head message is the same record seen from each seat", () => {
+  const record = { host: 5, guest: 2, draws: 1 };
+  assert.deepEqual(messages.history(record, 1), { type: "history", you: 5, them: 2, draws: 1 });
+  assert.deepEqual(messages.history(record, 2), { type: "history", you: 2, them: 5, draws: 1 });
+});

@@ -7,7 +7,7 @@
 // Reading order: setup() -> fetch() (someone connects) -> webSocketMessage() (ready, or an answer) -> alarm() (time passes).
 
 import { DurableObject } from "cloudflare:workers";
-import { completeGame, createRematch, expireGame } from "../db/games.js";
+import { completeGame, createRematch, expireGame, headToHead } from "../db/games.js";
 import { bothReady, join, readyOf, setReady } from "./lobby.js";
 import * as messages from "./messages.js";
 import { applyAnswer, buildCards, forfeit, newMatch, nextDeadline, startMatch, timeUp } from "./rules.js";
@@ -89,6 +89,8 @@ export class Match extends DurableObject {
     if (joining.claimed || current.names !== state.names) await this.save(current);
     server.send(JSON.stringify(messages.hello(current, seat, Date.now())));
     if (joining.claimed) this.tell(1, () => messages.joined(current));
+    // Once both players are here, tell them how they have got on against each other so far.
+    if (current.subs[1] !== null) this.ctx.waitUntil(this.tellHistory(current, joining.claimed ? undefined : seat));
 
     // Nothing starts here: the race begins when both players have said they are ready (see webSocketMessage).
     return new Response(null, { status: 101, webSocket: client });
@@ -258,7 +260,16 @@ export class Match extends DurableObject {
     const written = await this.attempt(() => completeGame(this.env.DB, { ...gameKey(state), match: state.match }, Math.floor(Date.now() / 1000)));
     if (written === undefined) return false;
     await this.save({ ...state, recorded: true });
+    await this.tellHistory(state); // the record now includes this game
     return true;
+  }
+
+  // Tells the players (both, or just `seat`) their record against each other. Only a nicety: if the lookup fails the
+  // screens simply keep what they had.
+  async tellHistory(state, seat) {
+    const record = await this.attempt(() => headToHead(this.env.DB, state.subs[0], state.subs[1], state.lang));
+    if (!record) return;
+    for (const which of seat ? [seat] : [1, 2]) this.tell(which, () => messages.history(record, which));
   }
 
   // Runs a database write; -> its result, or undefined (after logging) if it failed.

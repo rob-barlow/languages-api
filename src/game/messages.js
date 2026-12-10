@@ -21,6 +21,15 @@ export const readyFor = (state, seat) => {
 
 export const ready = (state, seat) => ({ type: "ready", ...readyFor(state, seat) });
 
+// The two players' record against each other (db/games.js headToHead), from this seat's point of view:
+// how many games you have won, how many they have, and how many were drawn.
+export const history = (record, seat) => ({
+  type: "history",
+  you: seat === 1 ? record.host : record.guest,
+  them: seat === 1 ? record.guest : record.host,
+  draws: record.draws,
+});
+
 export const joined = state => ({ type: "joined", names: displayNames(state) });
 
 // The clock fields every browser needs once a match is under way. `serverNow` lets it work out how far its own

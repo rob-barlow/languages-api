@@ -354,6 +354,9 @@ async function readyAndRematch() {
   const g = connect(code, guest);
   await g.next("hello");
   await h.next("joined");
+  const [hHist, gHist] = [await h.next("history"), await g.next("history")];
+  ok("both are told their record against each other when the second arrives: 0-0 the first time",
+    [hHist, gHist].every(m => m.you === 0 && m.them === 0 && m.draws === 0), JSON.stringify([hHist, gHist]));
 
   h.send({ type: "ready", ready: true });
   const hr = await h.next("ready");
@@ -375,6 +378,7 @@ async function readyAndRematch() {
   const g2 = connect(code, guest);
   const back = await g2.next("hello");
   ok("and is not ready when they come back", back.ready.you === false, JSON.stringify(back.ready));
+  ok("and is told the record again, just them", (await g2.next("history")).you === 0);
 
   readyUp(h, g2);
   const first = await h.next("start");
@@ -387,6 +391,9 @@ async function readyAndRematch() {
   }
   ok("the first race ends as usual", (await h.next("end")).result === "win");
   await g2.next("end");
+  const [hAfter, gAfter] = [await h.next("history"), await g2.next("history")];
+  ok("once the result is written both see the new record, each from their own side: host 1-0",
+    hAfter.you === 1 && hAfter.them === 0 && gAfter.you === 0 && gAfter.them === 1, JSON.stringify([hAfter, gAfter]));
 
   // the same button now means "rematch"
   h.send({ type: "ready", ready: true });
@@ -409,6 +416,8 @@ async function readyAndRematch() {
   const end = await g2.next("end");
   ok("the rematch has its own result: the scores started from 0 and the guest won", end.result === "win" && end.you === 5 && end.them === 0, JSON.stringify(end));
   await h.next("end");
+  const [hFinal, gFinal] = [await h.next("history"), await g2.next("history")];
+  ok("after the rematch the record is 1-1", hFinal.you === 1 && hFinal.them === 1 && gFinal.you === 1 && gFinal.them === 1, JSON.stringify([hFinal, gFinal]));
 }
 
 // Clicking Leave during a race forfeits it: the other player is told and wins.

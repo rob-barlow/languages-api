@@ -49,6 +49,25 @@ export async function openGamesOf(db, hostSub) {
   return results.map(row => ({ code: row.code, createdAt: row.created_at }));
 }
 
+// The head-to-head record of two players in one language: how many finished games the host `hostSub` and the guest
+// `guestSub` of the current match have won against each other, and how many were drawn -> { host, guest, draws }.
+// Every game between them counts whichever seat each had (a rematch is a game of its own), and a forfeit is a win
+// for the player who stayed (the winner is stored that way). Open and expired games are ignored.
+export async function headToHead(db, hostSub, guestSub, lang) {
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(SUM(CASE WHEN (winner = 'host' AND host_sub = ?1) OR (winner = 'guest' AND guest_sub = ?1) THEN 1 END), 0) AS a,
+              COALESCE(SUM(CASE WHEN (winner = 'host' AND host_sub = ?2) OR (winner = 'guest' AND guest_sub = ?2) THEN 1 END), 0) AS b,
+              COALESCE(SUM(CASE WHEN winner = 'draw' THEN 1 END), 0) AS draws
+       FROM games
+       WHERE status = 'finished' AND lang = ?3
+         AND ((host_sub = ?1 AND guest_sub = ?2) OR (host_sub = ?2 AND guest_sub = ?1))`,
+    )
+    .bind(hostSub, guestSub, lang)
+    .first();
+  return { host: row.a, guest: row.b, draws: row.draws };
+}
+
 // A match that nobody finished (the guest never came, or never started, or the host started another).
 // `guestSub` may be null: a guest already recorded is kept. -> true if a row was updated.
 export async function expireGame(db, { code, createdAt, guestSub }, now) {

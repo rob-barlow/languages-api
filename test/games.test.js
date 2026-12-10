@@ -2,7 +2,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { completeGame, createGame, createRematch, expireGame, openGamesOf } from "../src/db/games.js";
+import { completeGame, createGame, createRematch, expireGame, headToHead, openGamesOf } from "../src/db/games.js";
 import { upsertUser } from "../src/db/users.js";
 import { applyAnswer, buildCards, newMatch, startMatch, timeUp } from "../src/game/rules.js";
 import { createTestDb } from "../test-helpers/d1.js";
@@ -157,4 +157,48 @@ test("a forfeit can be recorded (the reason column accepts it), and the migratio
   assert.deepEqual([game.status, game.winner, game.reason], ["finished", "guest", "forfeit"]);
   assert.equal((await row(db, "ABC234")).status, "open"); // the table was rebuilt, and this row is still there
   await assert.rejects(db.prepare("UPDATE games SET reason = 'cheating' WHERE code = 'FORFEI'").run()); // still checked
+});
+
+// ---------------------------------------------------------------- head to head
+
+// A finished game between two players that `winner` won (1 = the host, 2 = the guest, null = a draw).
+let nextCode = 0;
+async function played(db, hostUser, guestUser, winner, { lang = "fr", reason = "lead", at = CREATED } = {}) {
+  const code = `REC${String(nextCode++).padStart(3, "0")}`;
+  await createGame(db, hostUser, { code, lang, settings }, at);
+  await db.batch([upsertUser(db, guestUser)]);
+  const match = { ...startMatch(newMatch(buildCards([100])), 0), phase: "finished", winner, reason };
+  await completeGame(db, { code, createdAt: at, guestSub: guestUser.sub, match }, at + 60);
+}
+
+test("head to head counts each player's wins and the draws, whichever seat they had", async () => {
+  const db = createTestDb();
+  assert.deepEqual(await headToHead(db, "host", "guest", "fr"), { host: 0, guest: 0, draws: 0 }); // never played
+  await played(db, host, guest, 1, { at: CREATED });
+  await played(db, host, guest, 1, { at: CREATED + 100 });
+  await played(db, guest, host, 1, { at: CREATED + 200 }); // Gus was the host this time and won
+  await played(db, guest, host, 2, { at: CREATED + 300 }); // Gus hosted and Hana won
+  await played(db, host, guest, null, { at: CREATED + 400 });
+  assert.deepEqual(await headToHead(db, "host", "guest", "fr"), { host: 3, guest: 1, draws: 1 });
+  // the same record whichever of them is asked about first, just the other way round
+  assert.deepEqual(await headToHead(db, "guest", "host", "fr"), { host: 1, guest: 3, draws: 1 });
+});
+
+test("a forfeit is a win for the player who stayed", async () => {
+  const db = createTestDb();
+  await played(db, host, guest, 2, { reason: "forfeit" }); // the host left
+  assert.deepEqual(await headToHead(db, "host", "guest", "fr"), { host: 0, guest: 1, draws: 0 });
+});
+
+test("head to head ignores other languages, unfinished games and other opponents", async () => {
+  const db = createTestDb();
+  const third = { sub: "third", name: "Tess", picture: null };
+  await played(db, host, guest, 1, { lang: "es" });
+  await played(db, host, third, 1);
+  await createGame(db, host, { code: "OPEN22", lang: "fr", settings }, CREATED); // still open
+  await createGame(db, host, { code: "GONE22", lang: "fr", settings }, CREATED + 1);
+  await expireGame(db, { code: "GONE22", createdAt: CREATED + 1, guestSub: "guest" }, CREATED + 9);
+  assert.deepEqual(await headToHead(db, "host", "guest", "fr"), { host: 0, guest: 0, draws: 0 });
+  assert.deepEqual(await headToHead(db, "host", "guest", "es"), { host: 1, guest: 0, draws: 0 });
+  assert.deepEqual(await headToHead(db, "host", "third", "fr"), { host: 1, guest: 0, draws: 0 });
 });
