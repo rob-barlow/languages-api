@@ -389,7 +389,10 @@ async function readyAndRematch() {
     await h.next("score");
     await sleep(600);
   }
-  ok("the first race ends as usual", (await h.next("end")).result === "win");
+  const firstEnd = await h.next("end");
+  ok("the first race ends as usual", firstEnd.result === "win");
+  ok("the end carries each player's right/wrong per card (and nothing typed): the host got 5 right, the guest none",
+    JSON.stringify(firstEnd.answers) === JSON.stringify({ you: [true, true, true, true, true], them: [] }), JSON.stringify(firstEnd.answers));
   await g2.next("end");
   const [hAfter, gAfter] = [await h.next("history"), await g2.next("history")];
   ok("once the result is written both see the new record, each from their own side: host 1-0",

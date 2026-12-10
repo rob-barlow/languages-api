@@ -2,7 +2,7 @@
 // Pure functions of the stored state, so they are easy to test. `seat` is 1 (host) or 2 (guest).
 
 import { readyOf } from "./lobby.js";
-import { resultFor, scoresFor } from "./rules.js";
+import { resultFor, resultsFor, scoresFor } from "./rules.js";
 
 // Both names, "Player 1" / "Player 2" when someone shares none; null for a guest seat nobody has taken yet.
 export function displayNames(state) {
@@ -55,6 +55,7 @@ export const end = (match, seat) => ({
   result: resultFor(match, seat),
   reason: match.reason,
   ...scoresFor(match, seat),
+  answers: resultsFor(match, seat), // right/wrong per card for both players, for the review after the race
 });
 
 // Sent when a socket connects, and again on every reconnect: everything needed to catch up from nothing.
@@ -70,6 +71,6 @@ export function hello(state, seat, now) {
     ...clock(match, now),
     next: match.players[seat - 1].next,
     scores: scoresFor(match, seat), // nested: `you` at the top level is the seat number
-    ...(match.phase === "finished" && { result: resultFor(match, seat), reason: match.reason }),
+    ...(match.phase === "finished" && { result: resultFor(match, seat), reason: match.reason, answers: resultsFor(match, seat) }),
   };
 }

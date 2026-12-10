@@ -136,7 +136,7 @@ test("the other messages: start, score, overtime and end", () => {
   assert.deepEqual(messages.score(ahead, 2), { type: "score", you: 0, them: 1 });
   const timedOut = timeUp(ahead, ahead.endsAt);
   assert.deepEqual([timedOut.phase, messages.end(timedOut, 1).result, messages.end(timedOut, 2).result], ["finished", "win", "lose"]);
-  assert.deepEqual(messages.end(timedOut, 2), { type: "end", result: "lose", reason: "time", you: 0, them: 1 });
+  assert.deepEqual(messages.end(timedOut, 2), { type: "end", result: "lose", reason: "time", you: 0, them: 1, answers: { you: [], them: [true] } });
   const level = timeUp(match, match.endsAt);
   assert.deepEqual(messages.overtime(level, 9), { type: "overtime", endsAt: level.suddenEndsAt, serverNow: 9 });
   assert.deepEqual(messages.error("no"), { type: "error", message: "no" });

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { GAME } from "../src/config.js";
 import {
   applyAnswer, buildCards, lead, newMatch, nextDeadline, resultFor, scoresFor, startMatch, timeUp,
-  forfeit, ranksIn,
+  forfeit, ranksIn, resultsFor,
 } from "../src/game/rules.js";
 
 const T0 = 1_000_000; // when the match is started (ms); play begins COUNTDOWN_MS later
@@ -233,4 +233,14 @@ test("forfeit: sudden death too; but not before the race is on, and not once it 
   assert.equal(forfeit(waiting, 1), waiting); // nothing to forfeit: unchanged
   const over = forfeit(started(), 1);
   assert.equal(forfeit(over, 2), over); // already decided: the first result stands
+});
+
+test("each player's right and wrong answers are kept by card, and seen from either side", () => {
+  let m = started();
+  m = applyAnswer(m, 1, { n: 0, correct: true }, START).match;
+  m = applyAnswer(m, 2, { n: 0, correct: false }, START + 10).match;
+  m = applyAnswer(m, 1, { n: 1, correct: false }, START + 700).match;
+  assert.deepEqual(resultsFor(m, 1), { you: [true, false], them: [false] });
+  assert.deepEqual(resultsFor(m, 2), { you: [false], them: [true, false] });
+  assert.deepEqual(resultsFor(newMatch([1]), 1), { you: [], them: [] });
 });

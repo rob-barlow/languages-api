@@ -8,7 +8,8 @@
 //     startAt:    ms                     when the clock starts (after the countdown); null until then
 //     endsAt:     ms                     end of the 30 s race
 //     suddenEndsAt: ms                   end of sudden death (only once it has begun)
-//     players:    [P1, P2]               each { next, correct, lastAt }: next card index, correct count, last answer time
+//     players:    [P1, P2]               each { next, correct, lastAt, results }: next card index, correct count, last
+//                                        answer time, and right/wrong (true/false) for every card answered so far, by index
 //     winner:     1 | 2 | null           set when finished; null with a reason means a draw
 //     reason:     'lead' | 'time' | 'sudden_death' | 'forfeit' | null
 //   }
@@ -19,7 +20,7 @@
 
 import { GAME } from "../config.js";
 
-const newPlayer = () => ({ next: 0, correct: 0, lastAt: null });
+const newPlayer = () => ({ next: 0, correct: 0, lastAt: null, results: [] });
 
 export function newMatch(cards) {
   return {
@@ -50,6 +51,13 @@ export function lead(match, who) {
 export function scoresFor(match, who) {
   const [me, them] = who === 1 ? match.players : [match.players[1], match.players[0]];
   return { you: me.correct, them: them.correct };
+}
+
+// { you, them }: for every card each player has answered, whether they got it right (true/false), by card index, from
+// player `who`'s point of view. This is all a player learns about the other's answers: never what they typed.
+export function resultsFor(match, who) {
+  const [me, them] = who === 1 ? match.players : [match.players[1], match.players[0]];
+  return { you: me.results ?? [], them: them.results ?? [] };
 }
 
 // 'win' | 'lose' | 'draw' for player `who`, or null while the match is still going.
@@ -84,7 +92,9 @@ export function applyAnswer(match, who, { n, correct }, now) {
   if (me.lastAt !== null && now - me.lastAt < GAME.MIN_ANSWER_GAP_MS) return refuse("Too fast.");
 
   const players = match.players.map((p, i) =>
-    i === who - 1 ? { next: p.next + 1, correct: p.correct + (correct ? 1 : 0), lastAt: now } : p,
+    i === who - 1
+      ? { next: p.next + 1, correct: p.correct + (correct ? 1 : 0), lastAt: now, results: [...(p.results ?? []), correct] }
+      : p,
   );
   const updated = { ...match, players };
 
