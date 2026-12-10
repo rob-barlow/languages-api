@@ -18,6 +18,17 @@ const CLEAN_UP_AFTER_MS = 2 * 60 * 1000; // a finished match stays this long (a 
 // What the games table needs to find this match's row.
 const gameKey = state => ({ code: state.code, createdAt: state.createdAt, guestSub: state.subs[1] });
 
+// Sends a message to a connection that may already be closing: a player can leave or be cancelled while something is
+// still being sent to them (the head-to-head record is sent after a database read, so it can arrive late). Sending on a
+// closed socket throws; there is nobody left to tell, so that is not an error.
+function sendIfOpen(ws, message) {
+  try {
+    ws.send(JSON.stringify(message));
+  } catch {
+    // closed or closing: nothing to do
+  }
+}
+
 export class Match extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -297,7 +308,7 @@ export class Match extends DurableObject {
   // without one (the players already have the result on screen, and a message would replace it).
   async cleanUp(why) {
     for (const ws of this.ctx.getWebSockets()) {
-      if (why) ws.send(JSON.stringify(messages.error(why)));
+      if (why) sendIfOpen(ws, messages.error(why));
       ws.close(1000, why ?? "The match is over.");
     }
     await this.ctx.storage.deleteAlarm();
@@ -318,7 +329,7 @@ export class Match extends DurableObject {
 
   // Sends the message `make()` builds to every connection of one seat (a player may have two tabs open).
   tell(seat, make) {
-    for (const ws of this.ctx.getWebSockets(String(seat))) ws.send(JSON.stringify(make()));
+    for (const ws of this.ctx.getWebSockets(String(seat))) sendIfOpen(ws, make());
   }
 
   tellBoth(make) {
