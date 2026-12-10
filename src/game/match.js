@@ -63,6 +63,17 @@ export class Match extends DurableObject {
     return state.subs[1];
   }
 
+  // The host pressed Back before anyone joined: close the match so the link leads nowhere. `createdAt` guards against a
+  // reused code. -> true if it was closed, false if it was not (a guest has joined, or it has begun: then it is a real
+  // match, and leaving it is Leave's business).
+  async withdraw(createdAt) {
+    const state = await this.load();
+    if (!state || state.createdAt !== createdAt) return true; // already gone: the same outcome the host wanted
+    if (state.match.phase !== "waiting" || state.subs[1] !== null) return false;
+    await this.cleanUp("The host cancelled this match.");
+    return true;
+  }
+
   // A browser opens the WebSocket. The Worker has already checked who they are and set X-Player-Sub / X-Player-Name
   // (overwriting anything the browser sent), so those headers can be trusted.
   async fetch(request) {

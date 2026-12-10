@@ -55,6 +55,20 @@ async function cancelOtherMatches(env, hostSub, keep) {
   }
 }
 
+// DELETE /games/:code  ->  { ok: true }
+// The host pressed Back to change the settings: closes their own match, but only while nobody has joined (409 once
+// someone has: from then on it is a real match). Another player's code, or one that no longer exists, is a quiet
+// { ok: true }: the outcome asked for already holds, and it tells nobody anything about other people's matches.
+export async function cancel({ env, params, user }) {
+  const code = cleanCode(params.code);
+  const mine = code && (await openGamesOf(env.DB, user.sub)).find(game => game.code === code);
+  if (mine) {
+    if (!(await matchFor(env, code).withdraw(mine.createdAt))) throw new HttpError(409, "Someone has already joined this match.");
+    await expireGame(env.DB, { ...mine, guestSub: null }, Math.floor(Date.now() / 1000));
+  }
+  return json({ ok: true });
+}
+
 // GET /games/:code  ->  { ok: true }, or 404 "Match not found."
 // For the join box: it checks a typed code before opening the match. A signed-in player can already try any code by
 // opening the socket, so this tells them nothing new.

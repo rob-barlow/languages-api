@@ -493,6 +493,32 @@ async function onePerHost() {
   ok("and the guest's seat is still open to them", (await connect(bMatch, hostC).next("hello")).you === 2);
 }
 
+// The host pressed Back to change the settings: the match is closed, unless a guest has already joined.
+async function withdrawing() {
+  const ok = scenario("The host closes a match before anyone joins");
+  const [host, guest, other] = await Promise.all([player("wh"), player("wg"), player("wo")]);
+  const drop = (code, who) =>
+    fetch(`${API}/games/${code}`, { method: "DELETE", headers: { Origin: ORIGIN, ...(who && { Cookie: who.cookie }) } });
+
+  const code = await create(host);
+  const h = connect(code, host);
+  await h.next("hello");
+  ok("someone else cannot close it, but is not told whether it exists", (await drop(code, other)).status === 200);
+  ok("so it is still there", (await fetch(`${API}/games/${code}`, { headers: { Origin: ORIGIN, Cookie: other.cookie } })).status === 200);
+  ok("the host closes it", (await drop(code, host)).status === 200);
+  ok("and the code leads nowhere", (await fetch(`${API}/games/${code}`, { headers: { Origin: ORIGIN, Cookie: other.cookie } })).status === 404);
+  ok("closing it again is harmless", (await drop(code, host)).status === 200);
+  ok("signed out: 401", (await drop(code, null)).status === 401);
+
+  const joined = await create(host);
+  const h2 = connect(joined, host);
+  await h2.next("hello");
+  const g2 = connect(joined, guest);
+  await g2.next("hello");
+  ok("once a guest has joined it cannot be closed this way: 409", (await drop(joined, host)).status === 409);
+  ok("and the match is still there", (await fetch(`${API}/games/${joined}`, { headers: { Origin: ORIGIN, Cookie: other.cookie } })).status === 200);
+}
+
 // The join box checks a typed code before anyone leaves their screen.
 async function findMatch() {
   const ok = scenario("Finding a match by its code");
@@ -586,6 +612,7 @@ try {
   await checks();
   await onePerHost();
   await findMatch();
+  await withdrawing();
   await reports();
   await Promise.all([leadWin(), timeWin(), suddenDeath(), readyAndRematch(), leaving(), ...(LONG ? [drawByTimeOut()] : [])]);
   await recordedResults();

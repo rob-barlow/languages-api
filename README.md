@@ -79,6 +79,7 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | `POST` | `/languages/:lang/games` | `{ bands?: [100, 300, 500, 1000], dir?: 'fr-en' \| 'en-fr', seconds?: 30 \| 60 \| 120 \| 300 \| 1800 }` (bands: any non-empty subset, the verb ranks 1-100, 101-300, 301-500, 501-1000, default `[100, 300]`; the older `maxRank` is still accepted. dir: `fr-en` shows the verb and you type the English, the default; `en-fr` the other way round. seconds: how long the race lasts, default 30; the lead that ends it early grows with the length: 5, 8, 12, 20, 40) | `{ code }`: a new 1v1 match, caller is the host. Any other unfinished match this user hosts is cancelled |
 | `POST` | `/languages/:lang/reports` | `{ verb, mode, dir? \| tense + person, typed }` | `{ ok: true }`: "this answer should have counted", stored for review (a repeat is accepted and ignored; `429` after 20 a day) |
 | `GET` | `/games/:code` | | `{ ok: true }` if that match exists, else `404 "Match not found."` (the join box checks a typed code with this) |
+| `DELETE` | `/games/:code` | | `{ ok: true }`: the host closes their own match (they pressed Back to change the settings), so the link leads nowhere. `409` once a guest has joined. Anyone else's code, or one that is gone, is a quiet `{ ok: true }` |
 | `GET` | `/games/:code/ws` | | WebSocket upgrade into the match (see below) |
 | `GET` | `/me/profile` | | `{ displayName, public }` |
 | `PUT` | `/me/profile` | `{ displayName, public }` | the saved profile; `409` if the name is taken |
