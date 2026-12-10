@@ -144,13 +144,21 @@ test("the other messages: start, score, overtime and end", () => {
 });
 
 test("game settings: bands default to the top 300 and must be a non-empty subset of 100, 300, 500, 1000", () => {
-  assert.deepEqual(parseGameSettings({}), { bands: [100, 300] });
-  assert.deepEqual(parseGameSettings({ bands: [100] }), { bands: [100] });
-  assert.deepEqual(parseGameSettings({ bands: [500, 100, 500] }), { bands: [100, 500] }); // sorted, no repeats
-  assert.deepEqual(parseGameSettings({ bands: [1000], other: "ignored" }), { bands: [1000] });
+  assert.deepEqual(parseGameSettings({}), { bands: [100, 300], dir: "fr-en" });
+  assert.deepEqual(parseGameSettings({ bands: [100] }), { bands: [100], dir: "fr-en" });
+  assert.deepEqual(parseGameSettings({ bands: [500, 100, 500] }), { bands: [100, 500], dir: "fr-en" }); // sorted, no repeats
+  assert.deepEqual(parseGameSettings({ bands: [1000], other: "ignored" }), { bands: [1000], dir: "fr-en" });
   // the older "top N" form is still understood
-  assert.deepEqual(parseGameSettings({ maxRank: 500 }), { bands: [100, 300, 500] });
+  assert.deepEqual(parseGameSettings({ maxRank: 500 }), { bands: [100, 300, 500], dir: "fr-en" });
   for (const bad of [{ maxRank: 50 }, { maxRank: "300" }, { bands: [] }, { bands: [50] }, { bands: "100" }, { bands: [100, "300"] }, { bands: null }, null, [], "x"]) {
+    assert.throws(() => parseGameSettings(bad), { status: 400 }, JSON.stringify(bad));
+  }
+});
+
+test("game settings: dir is the language into English by default, or English into the language", () => {
+  assert.equal(parseGameSettings({ dir: "en-fr" }).dir, "en-fr");
+  assert.equal(parseGameSettings({ dir: "fr-en", bands: [100] }).dir, "fr-en");
+  for (const bad of [{ dir: "en" }, { dir: "" }, { dir: null }, { dir: 1 }, { dir: ["en-fr"] }]) {
     assert.throws(() => parseGameSettings(bad), { status: 400 }, JSON.stringify(bad));
   }
 });

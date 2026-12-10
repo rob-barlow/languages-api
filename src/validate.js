@@ -133,7 +133,8 @@ export function displayNameProblems(name) {
   return problems;
 }
 
-// Body for POST /languages/:lang/games: { bands? } where bands is a non-empty list of the verb bands to use, each
+// Body for POST /languages/:lang/games: { bands?, dir? }, where dir is 'fr-en' (the default: the language into
+// English) or 'en-fr' (English into the language), and bands is a non-empty list of the verb bands to use, each
 // named by its last rank (100, 300, 500 or 1000: 1-100, 101-300, ...); default [100, 300]. The older { maxRank }
 // ("the top N") is still understood so a site that has not been redeployed keeps working.
 export function parseGameSettings(body) {
@@ -147,7 +148,9 @@ export function parseGameSettings(body) {
   if (!Array.isArray(bands) || bands.length === 0 || !bands.every(to => GAME.BANDS.includes(to))) {
     throw new HttpError(400, `bands must be a list of one or more of: ${GAME.BANDS.join(", ")}.`);
   }
-  return { bands: GAME.BANDS.filter(to => bands.includes(to)) }; // sorted, no repeats
+  const dir = body.dir === undefined ? GAME.DEFAULT_DIR : body.dir;
+  if (!GAME.DIRS.includes(dir)) throw new HttpError(400, `dir must be one of: ${GAME.DIRS.join(", ")}.`);
+  return { bands: GAME.BANDS.filter(to => bands.includes(to)), dir }; // bands sorted, no repeats
 }
 
 // Body for POST /answers/import: { points } (a whole number; the cap is applied by the caller).

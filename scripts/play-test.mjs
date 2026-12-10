@@ -185,7 +185,13 @@ async function checks() {
   ok("an unknown language: 404", (await post("/languages/xx/games", host, {})).status === 404);
   const code = await create(host, { bands: [100] }, "unplayed");
   ok("a match code is six safe characters", /^[A-HJKMNP-Z2-9]{6}$/.test(code), code);
-  ok("the default pool works too", /^[A-HJKMNP-Z2-9]{6}$/.test(await create(other)));
+  ok("a bad direction: 400", (await post("/languages/fr/games", host, { dir: "sideways" })).status === 400);
+  const reversedCode = await create(other, { dir: "en-fr" });
+  ok("the default pool works too", /^[A-HJKMNP-Z2-9]{6}$/.test(reversedCode));
+  const reversed = connect(reversedCode, other);
+  const reversedHello = await reversed.next("hello");
+  ok("a match made English -> language says so in its settings", reversedHello.settings.dir === "en-fr", JSON.stringify(reversedHello.settings));
+  reversed.close();
 
   ok("the socket without signing in: 401", (await refusedStatus(code, null, ORIGIN)) === 401);
   ok("the socket from another site: 403", (await refusedStatus(code, host, "https://evil.example")) === 403);
@@ -209,7 +215,7 @@ async function checks() {
 
   const first = connect(code.toLowerCase(), host); // codes are not case sensitive
   const hello = await first.next("hello");
-  ok("the host is seat 1, waiting, with the settings and a default name", hello.you === 1 && hello.phase === "waiting" && JSON.stringify(hello.settings.bands) === "[100]" && hello.names[0] === "Player 1" && hello.names[1] === null, JSON.stringify(hello));
+  ok("the host is seat 1, waiting, with the settings and a default name", hello.you === 1 && hello.phase === "waiting" && JSON.stringify(hello.settings.bands) === "[100]" && hello.settings.dir === "fr-en" && hello.names[0] === "Player 1" && hello.names[1] === null, JSON.stringify(hello));
   first.close();
 
   const named = await player("named", "rob@private.example"); // the account name must never be shown

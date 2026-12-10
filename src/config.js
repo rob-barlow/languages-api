@@ -55,6 +55,10 @@ export const GAME = {
   CARD_COUNT: 120, // (PLAY_MS + SUDDEN_DEATH_MS) / MIN_ANSWER_GAP_MS
   BANDS: [100, 300, 500, 1000], // the host ticks bands of verb rank, each named by its last rank: 1-100, 101-300, ...
   DEFAULT_BANDS: [100, 300], // i.e. the top 300
+  // Which way the host picks for the questions: 'fr-en' is "the language into English", 'en-fr' the other way (the
+  // codes are historical and apply to every language, as in the sites' cards).
+  DIRS: ["fr-en", "en-fr"],
+  DEFAULT_DIR: "fr-en",
 };
 
 // Name of the session cookie set by the auth service.
