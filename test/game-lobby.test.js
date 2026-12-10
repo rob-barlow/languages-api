@@ -109,8 +109,8 @@ test("hello during a match catches a reconnecting player up", () => {
   assert.deepEqual(hello.scores, { you: 1, them: 0 });
   assert.equal(hello.serverNow, 5000);
   assert.equal(hello.startAt, 1000 + GAME.COUNTDOWN_MS);
-  assert.equal(hello.endsAt, hello.startAt + GAME.PLAY_MS);
-  assert.equal(hello.cards.length, GAME.CARD_COUNT);
+  assert.equal(hello.endsAt, hello.startAt + 30000);
+  assert.equal(hello.cards.length, 120);
   assert.equal("result" in hello, false);
   assert.equal(messages.hello({ ...state, match: played }, 1, 5000).next, 0); // the other player is on card 0
 });
@@ -144,12 +144,12 @@ test("the other messages: start, score, overtime and end", () => {
 });
 
 test("game settings: bands default to the top 300 and must be a non-empty subset of 100, 300, 500, 1000", () => {
-  assert.deepEqual(parseGameSettings({}), { bands: [100, 300], dir: "fr-en" });
-  assert.deepEqual(parseGameSettings({ bands: [100] }), { bands: [100], dir: "fr-en" });
-  assert.deepEqual(parseGameSettings({ bands: [500, 100, 500] }), { bands: [100, 500], dir: "fr-en" }); // sorted, no repeats
-  assert.deepEqual(parseGameSettings({ bands: [1000], other: "ignored" }), { bands: [1000], dir: "fr-en" });
+  assert.deepEqual(parseGameSettings({}), { bands: [100, 300], dir: "fr-en", seconds: 30 });
+  assert.deepEqual(parseGameSettings({ bands: [100] }), { bands: [100], dir: "fr-en", seconds: 30 });
+  assert.deepEqual(parseGameSettings({ bands: [500, 100, 500] }), { bands: [100, 500], dir: "fr-en", seconds: 30 }); // sorted, no repeats
+  assert.deepEqual(parseGameSettings({ bands: [1000], other: "ignored" }), { bands: [1000], dir: "fr-en", seconds: 30 });
   // the older "top N" form is still understood
-  assert.deepEqual(parseGameSettings({ maxRank: 500 }), { bands: [100, 300, 500], dir: "fr-en" });
+  assert.deepEqual(parseGameSettings({ maxRank: 500 }), { bands: [100, 300, 500], dir: "fr-en", seconds: 30 });
   for (const bad of [{ maxRank: 50 }, { maxRank: "300" }, { bands: [] }, { bands: [50] }, { bands: "100" }, { bands: [100, "300"] }, { bands: null }, null, [], "x"]) {
     assert.throws(() => parseGameSettings(bad), { status: 400 }, JSON.stringify(bad));
   }
@@ -159,6 +159,13 @@ test("game settings: dir is the language into English by default, or English int
   assert.equal(parseGameSettings({ dir: "en-fr" }).dir, "en-fr");
   assert.equal(parseGameSettings({ dir: "fr-en", bands: [100] }).dir, "fr-en");
   for (const bad of [{ dir: "en" }, { dir: "" }, { dir: null }, { dir: 1 }, { dir: ["en-fr"] }]) {
+    assert.throws(() => parseGameSettings(bad), { status: 400 }, JSON.stringify(bad));
+  }
+});
+
+test("game settings: seconds is the length of the race, one of the offered lengths, 30 by default", () => {
+  for (const seconds of [30, 60, 120, 300, 1800]) assert.equal(parseGameSettings({ seconds }).seconds, seconds);
+  for (const bad of [{ seconds: 45 }, { seconds: 0 }, { seconds: "60" }, { seconds: null }, { seconds: -30 }, { seconds: [60] }, { seconds: 3600 }]) {
     assert.throws(() => parseGameSettings(bad), { status: 400 }, JSON.stringify(bad));
   }
 });

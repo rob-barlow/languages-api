@@ -48,11 +48,18 @@ export const MAX_IMPORT_REQUEST_POINTS = 5000000; // a request claiming more tha
 // 1v1 verb race (decision 0007, spec versus-game.md). Times are in milliseconds.
 export const GAME = {
   COUNTDOWN_MS: 3000, // "3, 2, 1" before the clock starts
-  PLAY_MS: 30000, // the race itself
   SUDDEN_DEATH_MS: 30000, // if still level: next correct answer wins; nobody scores in this time = draw
-  LEAD_TO_WIN: 5, // being this many correct answers ahead ends the match at once
-  MIN_ANSWER_GAP_MS: 500, // a person cannot answer faster; also what makes CARD_COUNT enough
-  CARD_COUNT: 120, // (PLAY_MS + SUDDEN_DEATH_MS) / MIN_ANSWER_GAP_MS
+  MIN_ANSWER_GAP_MS: 500, // a person cannot answer faster; also what makes the card count enough
+  // The lengths of race the host can pick, with the lead that ends it early: being that many correct answers ahead wins
+  // at once. A longer race needs a bigger lead, or one early run of answers would decide a 30 minute match.
+  TIMES: [
+    { seconds: 30, lead: 5 },
+    { seconds: 60, lead: 8 },
+    { seconds: 120, lead: 12 },
+    { seconds: 300, lead: 20 },
+    { seconds: 1800, lead: 40 },
+  ],
+  DEFAULT_SECONDS: 30,
   BANDS: [100, 300, 500, 1000], // the host ticks bands of verb rank, each named by its last rank: 1-100, 101-300, ...
   DEFAULT_BANDS: [100, 300], // i.e. the top 300
   // Which way the host picks for the questions: 'fr-en' is "the language into English", 'en-fr' the other way (the

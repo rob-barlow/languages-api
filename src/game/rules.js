@@ -6,7 +6,9 @@
 //     phase:      'waiting' | 'playing' | 'sudden_death' | 'finished',
 //     cards:      [rank, ...]            the verbs, as popularity ranks, the same for both players
 //     startAt:    ms                     when the clock starts (after the countdown); null until then
-//     endsAt:     ms                     end of the 30 s race
+//     playMs:     ms                     how long the race lasts (the host's choice; see GAME.TIMES)
+//     leadToWin:  n                      being this many correct answers ahead ends the race early
+//     endsAt:     ms                     end of the race
 //     suddenEndsAt: ms                   end of sudden death (only once it has begun)
 //     players:    [P1, P2]               each { next, correct, lastAt, results }: next card index, correct count, last
 //                                        answer time, and right/wrong (true/false) for every card answered so far, by index
@@ -22,10 +24,21 @@ import { GAME } from "../config.js";
 
 const newPlayer = () => ({ next: 0, correct: 0, lastAt: null, results: [] });
 
-export function newMatch(cards) {
+// The rules that depend on the length of race the host chose: how long it lasts, the lead that ends it early, and how
+// many cards to deal (enough for the fastest possible answerer to the end of sudden death).
+export function timeRules(seconds = GAME.DEFAULT_SECONDS) {
+  const { lead } = GAME.TIMES.find(t => t.seconds === seconds) ?? GAME.TIMES[0];
+  const playMs = seconds * 1000;
+  return { playMs, leadToWin: lead, cardCount: Math.ceil((playMs + GAME.SUDDEN_DEATH_MS) / GAME.MIN_ANSWER_GAP_MS) };
+}
+
+export function newMatch(cards, seconds) {
+  const { playMs, leadToWin } = timeRules(seconds);
   return {
     phase: "waiting",
     cards,
+    playMs,
+    leadToWin,
     startAt: null,
     endsAt: null,
     suddenEndsAt: null,
@@ -38,7 +51,7 @@ export function newMatch(cards) {
 // Both players are here: the clock starts after the countdown.
 export function startMatch(match, now) {
   const startAt = now + GAME.COUNTDOWN_MS;
-  return { ...match, phase: "playing", startAt, endsAt: startAt + GAME.PLAY_MS };
+  return { ...match, phase: "playing", startAt, endsAt: startAt + (match.playMs ?? timeRules().playMs) };
 }
 
 // How many correct answers player `who` (1 or 2) is ahead by; negative when behind.
@@ -100,7 +113,7 @@ export function applyAnswer(match, who, { n, correct }, now) {
 
   if (correct) {
     if (match.phase === "sudden_death") return { match: finish(updated, who, "sudden_death") };
-    if (lead(updated, who) >= GAME.LEAD_TO_WIN) return { match: finish(updated, who, "lead") };
+    if (lead(updated, who) >= (match.leadToWin ?? timeRules().leadToWin)) return { match: finish(updated, who, "lead") };
   }
   return { match: updated };
 }
@@ -135,19 +148,20 @@ export function ranksIn(bands) {
   return ranks;
 }
 
-// The cards for a match: GAME.CARD_COUNT verb ranks drawn from the ticked bands. The pool is shuffled and dealt in
-// order; if more cards are needed than the pool holds (Top 100 needs 120), it is shuffled again and dealt on, never
+// The cards for a match: timeRules(seconds).cardCount verb ranks drawn from the ticked bands. The pool is shuffled and dealt in
+// order; if more cards are needed than the pool holds (Top 100 needs 120 for a 30 second race), it is shuffled again and dealt on, never
 // repeating the verb that came just before. `random` returns a number in [0, 1) (inject one in tests).
-export function buildCards(bands, random = Math.random) {
+export function buildCards(bands, seconds, random = Math.random) {
+  const { cardCount } = timeRules(seconds);
   const pool = ranksIn(bands);
   const cards = [];
-  while (cards.length < GAME.CARD_COUNT) {
+  while (cards.length < cardCount) {
     const deal = shuffled(pool, random);
     // Between two shuffles the same verb could end one and start the next: swap it away.
     if (cards.length > 0 && deal[0] === cards.at(-1)) [deal[0], deal[1]] = [deal[1], deal[0]];
     cards.push(...deal);
   }
-  return cards.slice(0, GAME.CARD_COUNT);
+  return cards.slice(0, cardCount);
 }
 
 // A shuffled copy of the ranks (Fisher-Yates).

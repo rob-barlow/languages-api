@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { GAME } from "../src/config.js";
 import {
-  applyAnswer, buildCards, lead, newMatch, nextDeadline, resultFor, scoresFor, startMatch, timeUp,
+  applyAnswer, buildCards, lead, newMatch, nextDeadline, resultFor, scoresFor, startMatch, timeRules, timeUp,
   forfeit, ranksIn, resultsFor,
 } from "../src/game/rules.js";
 
@@ -36,7 +36,7 @@ test("a new match waits; starting it sets the countdown and the end of the race"
   const s = startMatch(m, T0);
   assert.equal(s.phase, "playing");
   assert.equal(s.startAt, START);
-  assert.equal(s.endsAt, START + GAME.PLAY_MS);
+  assert.equal(s.endsAt, START + 30000);
   assert.equal(nextDeadline(s), s.endsAt);
   assert.equal(m.phase, "waiting"); // the original is untouched
 });
@@ -175,11 +175,11 @@ test("ranksIn: each band is the ranks after the previous band, up to its own nam
   assert.equal(ranksIn(GAME.BANDS).length, 1000);
 });
 
-test("cards: 120 ranks within the ticked bands", () => {
+test("cards: enough ranks for the race, all within the ticked bands", () => {
   for (const bands of [[100], [300], [500], [1000], [100, 500], [300, 1000], GAME.BANDS]) {
     const cards = buildCards(bands);
     const pool = new Set(ranksIn(bands));
-    assert.equal(cards.length, GAME.CARD_COUNT);
+    assert.equal(cards.length, 120);
     assert.ok(cards.every(rank => pool.has(rank)), `bands ${bands}`);
   }
 });
@@ -193,7 +193,7 @@ test("cards: no verb twice in a row, even across a reshuffle (Top 100 needs one)
 
 test("cards: within one pass of the pool no verb repeats", () => {
   const cards = buildCards([100, 300]);
-  assert.equal(new Set(cards).size, GAME.CARD_COUNT); // 120 < 300, so all different
+  assert.equal(new Set(cards).size, 120); // 120 < 300, so all different
   const top100 = buildCards([100]);
   assert.equal(new Set(top100.slice(0, 100)).size, 100); // the first full deal uses every verb once
 });
@@ -203,12 +203,42 @@ test("cards: same random source, same cards; different source, different cards",
     let x = 12345;
     return () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648);
   };
-  assert.deepEqual(buildCards([100, 300], seeded()), buildCards([100, 300], seeded()));
-  assert.notDeepEqual(buildCards([100, 300], seeded()), buildCards([100, 300]));
+  assert.deepEqual(buildCards([100, 300], 30, seeded()), buildCards([100, 300], 30, seeded()));
+  assert.notDeepEqual(buildCards([100, 300], 30, seeded()), buildCards([100, 300], 30));
 });
 
-test("the constants agree: 120 cards cover the race plus sudden death at the fastest allowed pace", () => {
-  assert.equal(GAME.CARD_COUNT, (GAME.PLAY_MS + GAME.SUDDEN_DEATH_MS) / GAME.MIN_ANSWER_GAP_MS);
+test("time rules: each length of race has its own duration, early-win lead, and enough cards for the fastest pace", () => {
+  assert.deepEqual(GAME.TIMES.map(t => t.seconds), [30, 60, 120, 300, 1800]);
+  for (const { seconds, lead } of GAME.TIMES) {
+    const rules = timeRules(seconds);
+    assert.equal(rules.playMs, seconds * 1000);
+    assert.equal(rules.leadToWin, lead);
+    // cards for the race plus sudden death, answering as fast as is allowed
+    assert.equal(rules.cardCount, (seconds * 1000 + GAME.SUDDEN_DEATH_MS) / GAME.MIN_ANSWER_GAP_MS);
+    assert.equal(buildCards([100], seconds).length, rules.cardCount);
+  }
+  assert.equal(timeRules().playMs, 30000); // no length given: 30 seconds
+  assert.equal(timeRules().cardCount, 120);
+  const leads = GAME.TIMES.map(t => t.lead);
+  assert.deepEqual(leads, [...leads].sort((a, b) => a - b)); // a longer race never needs a smaller lead
+});
+
+test("a longer race lasts as long as the host chose, and the early-win lead is the one for that length", () => {
+  const long = startMatch(newMatch(buildCards([100, 300], 300), 300), T0);
+  assert.equal(long.endsAt, START + 300000);
+  assert.equal(long.leadToWin, 20);
+  // 19 ahead is not enough in a 5 minute race, 20 is
+  let m = long;
+  for (let i = 0; i < 19; i++) m = applyAnswer(m, 1, { n: i, correct: true }, START + (i + 1) * 600).match;
+  assert.equal(m.phase, "playing");
+  m = applyAnswer(m, 1, { n: 19, correct: true }, START + 20 * 600).match;
+  assert.equal(m.phase, "finished");
+  assert.equal(m.reason, "lead");
+  // a match saved before this setting existed has no playMs or leadToWin and behaves as a 30 second race
+  const old = { ...newMatch([1, 2, 3]) };
+  delete old.playMs;
+  delete old.leadToWin;
+  assert.equal(startMatch(old, T0).endsAt, START + 30000);
 });
 
 test("forfeit: leaving during the race (or its countdown) gives the other player the win, scores unchanged", () => {
