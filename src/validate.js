@@ -133,7 +133,8 @@ export function displayNameProblems(name) {
   return problems;
 }
 
-// Body for POST /languages/:lang/games: { bands?, dir?, seconds? }, where seconds is how long the race lasts (one of
+// Body for POST /languages/:lang/games: { bands?, dir?, seconds?, mode?, tenses? }, where mode is 'meaning' (the default),
+// 'conj' or 'both' and tenses lists the tense keys to ask about when conjugating ([] = all), and seconds is how long the race lasts (one of
 // GAME.TIMES; default 30), dir is 'fr-en' (the default: the language into
 // English) or 'en-fr' (English into the language), and bands is a non-empty list of the verb bands to use, each
 // named by its last rank (100, 300, 500 or 1000: 1-100, 101-300, ...); default [100, 300]. The older { maxRank }
@@ -155,7 +156,18 @@ export function parseGameSettings(body) {
   if (!GAME.TIMES.some(t => t.seconds === seconds)) {
     throw new HttpError(400, `seconds must be one of: ${GAME.TIMES.map(t => t.seconds).join(", ")}.`);
   }
-  return { bands: GAME.BANDS.filter(to => bands.includes(to)), dir, seconds }; // bands sorted, no repeats
+  const mode = body.mode === undefined ? GAME.DEFAULT_MODE : body.mode;
+  if (!GAME.MODES.includes(mode)) throw new HttpError(400, `mode must be one of: ${GAME.MODES.join(", ")}.`);
+  // The tenses to ask about; [] means all of the language's. Only the shape is checked here (see GAME.MODES).
+  const tenses = body.tenses === undefined ? [] : body.tenses;
+  if (
+    !Array.isArray(tenses) ||
+    tenses.length > GAME.MAX_TENSES ||
+    !tenses.every(key => typeof key === "string" && TENSE_PATTERN.test(key))
+  ) {
+    throw new HttpError(400, `tenses must be a list of up to ${GAME.MAX_TENSES} tense keys such as "present".`);
+  }
+  return { bands: GAME.BANDS.filter(to => bands.includes(to)), dir, seconds, mode, tenses: [...new Set(tenses)] }; // bands sorted, no repeats
 }
 
 // Body for POST /answers/import: { points } (a whole number; the cap is applied by the caller).

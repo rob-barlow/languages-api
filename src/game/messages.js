@@ -37,6 +37,7 @@ export const joined = state => ({ type: "joined", names: displayNames(state) });
 function clock(match, now) {
   return {
     cards: match.cards,
+    ...(match.rolls && { rolls: match.rolls }),
     startAt: match.startAt,
     endsAt: match.endsAt,
     ...(match.suddenEndsAt !== null && { suddenEndsAt: match.suddenEndsAt }),

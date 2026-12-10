@@ -48,7 +48,7 @@ export class Match extends DurableObject {
       settings,
       subs: [hostSub, null],
       names: [hostName, null],
-      match: newMatch(buildCards(settings.bands, settings.seconds), settings.seconds),
+      match: newMatch(buildCards(settings.bands, settings.seconds), settings.seconds, settings.mode),
       ready: [false, false], // ready to start; once finished, wants a rematch
       expiresAt: Date.now() + EXPIRES_AFTER_MS,
       cleanupAt: null,
@@ -197,7 +197,7 @@ export class Match extends DurableObject {
       createdAt,
       recorded: false,
       ready: [false, false],
-      match: startMatch(newMatch(buildCards(state.settings.bands, state.settings.seconds), state.settings.seconds), now),
+      match: startMatch(newMatch(buildCards(state.settings.bands, state.settings.seconds), state.settings.seconds, state.settings.mode), now),
       cleanupAt: null,
     };
     await this.attempt(() => createRematch(this.env.DB, { code: state.code, lang: state.lang, settings: state.settings, hostSub: state.subs[0] }, createdAt));

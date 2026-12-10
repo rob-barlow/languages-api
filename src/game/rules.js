@@ -5,6 +5,7 @@
 //   {
 //     phase:      'waiting' | 'playing' | 'sudden_death' | 'finished',
 //     cards:      [rank, ...]            the verbs, as popularity ranks, the same for both players
+//     rolls:      [n, ...]               one random number per card, only when conjugation is asked (see newMatch)
 //     startAt:    ms                     when the clock starts (after the countdown); null until then
 //     playMs:     ms                     how long the race lasts (the host's choice; see GAME.TIMES)
 //     leadToWin:  n                      being this many correct answers ahead ends the race early
@@ -32,11 +33,15 @@ export function timeRules(seconds = GAME.DEFAULT_SECONDS) {
   return { playMs, leadToWin: lead, cardCount: Math.ceil((playMs + GAME.SUDDEN_DEATH_MS) / GAME.MIN_ANSWER_GAP_MS) };
 }
 
-export function newMatch(cards, seconds) {
+// `mode` is the host's choice of questions (GAME.MODES). Unless it is 'meaning', every card also gets a roll: a random
+// number the browsers turn into the tense and person to ask for (and, in 'both', meaning or conjugation), the same way
+// on both sides, so the server needs to know nothing about any language's verbs. `random` is injectable for tests.
+export function newMatch(cards, seconds, mode = GAME.DEFAULT_MODE, random = Math.random) {
   const { playMs, leadToWin } = timeRules(seconds);
   return {
     phase: "waiting",
     cards,
+    ...(mode !== "meaning" && { rolls: cards.map(() => Math.floor(random() * 1e9)) }),
     playMs,
     leadToWin,
     startAt: null,

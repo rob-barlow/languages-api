@@ -144,12 +144,12 @@ test("the other messages: start, score, overtime and end", () => {
 });
 
 test("game settings: bands default to the top 300 and must be a non-empty subset of 100, 300, 500, 1000", () => {
-  assert.deepEqual(parseGameSettings({}), { bands: [100, 300], dir: "fr-en", seconds: 30 });
-  assert.deepEqual(parseGameSettings({ bands: [100] }), { bands: [100], dir: "fr-en", seconds: 30 });
-  assert.deepEqual(parseGameSettings({ bands: [500, 100, 500] }), { bands: [100, 500], dir: "fr-en", seconds: 30 }); // sorted, no repeats
-  assert.deepEqual(parseGameSettings({ bands: [1000], other: "ignored" }), { bands: [1000], dir: "fr-en", seconds: 30 });
+  assert.deepEqual(parseGameSettings({}), { bands: [100, 300], dir: "fr-en", seconds: 30, mode: "meaning", tenses: [] });
+  assert.deepEqual(parseGameSettings({ bands: [100] }), { bands: [100], dir: "fr-en", seconds: 30, mode: "meaning", tenses: [] });
+  assert.deepEqual(parseGameSettings({ bands: [500, 100, 500] }), { bands: [100, 500], dir: "fr-en", seconds: 30, mode: "meaning", tenses: [] }); // sorted, no repeats
+  assert.deepEqual(parseGameSettings({ bands: [1000], other: "ignored" }), { bands: [1000], dir: "fr-en", seconds: 30, mode: "meaning", tenses: [] });
   // the older "top N" form is still understood
-  assert.deepEqual(parseGameSettings({ maxRank: 500 }), { bands: [100, 300, 500], dir: "fr-en", seconds: 30 });
+  assert.deepEqual(parseGameSettings({ maxRank: 500 }), { bands: [100, 300, 500], dir: "fr-en", seconds: 30, mode: "meaning", tenses: [] });
   for (const bad of [{ maxRank: 50 }, { maxRank: "300" }, { bands: [] }, { bands: [50] }, { bands: "100" }, { bands: [100, "300"] }, { bands: null }, null, [], "x"]) {
     assert.throws(() => parseGameSettings(bad), { status: 400 }, JSON.stringify(bad));
   }
@@ -168,6 +168,31 @@ test("game settings: seconds is the length of the race, one of the offered lengt
   for (const bad of [{ seconds: 45 }, { seconds: 0 }, { seconds: "60" }, { seconds: null }, { seconds: -30 }, { seconds: [60] }, { seconds: 3600 }]) {
     assert.throws(() => parseGameSettings(bad), { status: 400 }, JSON.stringify(bad));
   }
+});
+
+test("game settings: mode is meaning by default, or conjugation, or both; tenses are keys, [] meaning all", () => {
+  for (const mode of ["meaning", "conj", "both"]) assert.equal(parseGameSettings({ mode }).mode, mode);
+  assert.deepEqual(parseGameSettings({}).tenses, []);
+  assert.deepEqual(parseGameSettings({ mode: "conj", tenses: ["present", "passe_compose", "present"] }).tenses, ["present", "passe_compose"]); // no repeats
+  for (const bad of [{ mode: "verbs" }, { mode: "" }, { mode: null }, { mode: ["conj"] }, { tenses: "present" }, { tenses: [1] }, { tenses: ["Present"] },
+    { tenses: ["no spaces"] }, { tenses: [null] }, { tenses: Array.from({ length: 21 }, (_, i) => "t" + String.fromCharCode(97 + (i % 26))) }, { tenses: null }]) {
+    assert.throws(() => parseGameSettings(bad), { status: 400 }, JSON.stringify(bad));
+  }
+});
+
+test("conjugation: every card is dealt a roll, in the start and hello messages; meaning matches carry none", () => {
+  const meaning = startMatch(newMatch(buildCards([100, 300]), 30), 0);
+  assert.equal("rolls" in meaning, false);
+  assert.equal("rolls" in messages.start(meaning, 0), false);
+  const conj = startMatch(newMatch(buildCards([100, 300]), 30, "conj"), 0);
+  assert.equal(conj.rolls.length, conj.cards.length);
+  assert.ok(conj.rolls.every(roll => Number.isInteger(roll) && roll >= 0));
+  assert.deepEqual(messages.start(conj, 0).rolls, conj.rolls);
+  const state = { ...fresh(), subs: ["host", "guest"], names: ["Hana", "Gus"], match: conj };
+  assert.deepEqual(messages.hello(state, 2, 5).rolls, conj.rolls);
+  // the dealing can be made repeatable
+  assert.deepEqual(newMatch([1, 2, 3], 30, "both", () => 0.5).rolls, [500000000, 500000000, 500000000]);
+  assert.notDeepEqual(newMatch(buildCards([100]), 30, "both").rolls, newMatch(buildCards([100]), 30, "both").rolls);
 });
 
 test("the head-to-head message is the same record seen from each seat", () => {
