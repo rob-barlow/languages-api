@@ -1,6 +1,12 @@
 // App-wide constants. To support a new language, add its code to LANGS (no migration needed).
 
-export const LANGS = ["fr", "it", "es"];
+export const LANGS = ["fr", "it", "es", "hi"];
+
+// What each language has, so the API refuses what the site could never ask. These mirror the sites' own data
+// (language-learning-apps/src/languages/<code>): the number of verbs, and whether there are conjugation questions
+// (Hindi is meaning-only for now). Keep them in step when a language grows.
+export const VERB_COUNT = { fr: 1000, it: 1000, es: 1000, hi: 100 };
+export const CONJUGATION_LANGS = ["fr", "it", "es"];
 
 // The three piles a verb can be in. Verbs the user hasn't sorted have no row at all.
 export const PILES = ["dont", "sometimes", "always"];

@@ -22,7 +22,7 @@ async function sharedName(env, user) {
 // Creates a match with the caller as host. Share the code (inside a link) with the opponent.
 export async function create({ request, env, params, user }) {
   const lang = parseLang(params.lang);
-  const settings = parseGameSettings(await readJson(request));
+  const settings = parseGameSettings(await readJson(request), lang);
   const hostName = await sharedName(env, user);
 
   // A code that is already in use refuses to be set up again, so just try another. Once the match exists it gets

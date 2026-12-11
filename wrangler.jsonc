@@ -31,7 +31,7 @@
 	"vars": {
 		// The auth service. Its public key verifies session cookies, and its origin is the expected issuer.
 		"AUTH_URL": "https://auth.robdev.uk",
-		// Sites allowed to call this API from a browser. Add it.robdev.uk, es.robdev.uk as they launch.
-		"ALLOWED_HOSTS": "fr.robdev.uk,es.robdev.uk,it.robdev.uk,languages.robdev.uk"
+		// Sites allowed to call this API from a browser. Add a host here when a site launches.
+		"ALLOWED_HOSTS": "fr.robdev.uk,es.robdev.uk,it.robdev.uk,hi.robdev.uk,languages.robdev.uk"
 	}
 }

@@ -3,7 +3,7 @@
 import { HttpError, json, readJson } from "../http.js";
 import { MAX_IMPORTED_POINTS } from "../config.js";
 import { applyDailyCardCap, limitMessage, pointsFor } from "../points.js";
-import { parseAnswerBody, parseImportPoints, parseLang } from "../validate.js";
+import { parseAnswerBody, parseImportPoints, parseLang, requireConjugation } from "../validate.js";
 import * as answers from "../db/answers.js";
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
@@ -13,6 +13,7 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 export async function record({ request, env, params, user }) {
   const lang = parseLang(params.lang);
   const answer = parseAnswerBody(await readJson(request));
+  requireConjugation(lang, answer.mode);
   const now = nowSeconds();
 
   const message = limitMessage(await answers.countRecent(env.DB, user.sub, now));

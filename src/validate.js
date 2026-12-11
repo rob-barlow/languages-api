@@ -3,13 +3,18 @@
 import {
   LANGS, PILES, VERB_PATTERN, MAX_IMPORT_ENTRIES, MODES, DIRS, FORMATS, TENSE_PATTERN, PERIODS,
   DISPLAY_NAME_MIN, DISPLAY_NAME_MAX, DISPLAY_NAME_PATTERN, MAX_IMPORT_REQUEST_POINTS, GAME,
-  MAX_REPORTED_ANSWER_LENGTH, PERSON_COUNT,
+  MAX_REPORTED_ANSWER_LENGTH, PERSON_COUNT, VERB_COUNT, CONJUGATION_LANGS,
 } from "./config.js";
 import { HttpError } from "./http.js";
 
 export function parseLang(value) {
   if (!LANGS.includes(value)) throw new HttpError(404, `Unknown language "${value}".`);
   return value;
+}
+
+// A language with no conjugation data (Hindi) has no conjugation questions: refuse an answer or report claiming one.
+export function requireConjugation(lang, mode) {
+  if (mode === "conj" && !CONJUGATION_LANGS.includes(lang)) throw new HttpError(400, `${lang} has no conjugation questions.`);
 }
 
 // A verb that is already plain text (e.g. a key from a JSON body).
@@ -143,16 +148,20 @@ export function displayNameProblems(name) {
 // English) or 'en-fr' (English into the language), and bands is a non-empty list of the verb bands to use, each
 // named by its last rank (100, 300, 500 or 1000: 1-100, 101-300, ...); default [100, 300]. The older { maxRank }
 // ("the top N") is still understood so a site that has not been redeployed keeps working.
-export function parseGameSettings(body) {
+//
+// With `lang`, the settings must also make sense for that language: only bands it has verbs for (a language with 100
+// verbs has no 101-300), a default that fits, and no conjugation if it has none. Without `lang` any language is assumed.
+export function parseGameSettings(body, lang) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Body must be a JSON object.");
+  const available = lang === undefined ? GAME.BANDS : GAME.BANDS.filter(to => to <= VERB_COUNT[lang]);
   let bands = body.bands;
   if (bands === undefined && body.maxRank !== undefined) {
     if (!GAME.BANDS.includes(body.maxRank)) throw new HttpError(400, `maxRank must be one of: ${GAME.BANDS.join(", ")}.`);
     bands = GAME.BANDS.filter(to => to <= body.maxRank);
   }
-  if (bands === undefined) bands = GAME.DEFAULT_BANDS;
-  if (!Array.isArray(bands) || bands.length === 0 || !bands.every(to => GAME.BANDS.includes(to))) {
-    throw new HttpError(400, `bands must be a list of one or more of: ${GAME.BANDS.join(", ")}.`);
+  if (bands === undefined) bands = GAME.DEFAULT_BANDS.filter(to => available.includes(to)).length ? GAME.DEFAULT_BANDS.filter(to => available.includes(to)) : [available[0]];
+  if (!Array.isArray(bands) || bands.length === 0 || !bands.every(to => available.includes(to))) {
+    throw new HttpError(400, `bands must be a list of one or more of: ${available.join(", ")}.`);
   }
   const dir = body.dir === undefined ? GAME.DEFAULT_DIR : body.dir;
   if (!GAME.DIRS.includes(dir)) throw new HttpError(400, `dir must be one of: ${GAME.DIRS.join(", ")}.`);
@@ -162,6 +171,7 @@ export function parseGameSettings(body) {
   }
   const mode = body.mode === undefined ? GAME.DEFAULT_MODE : body.mode;
   if (!GAME.MODES.includes(mode)) throw new HttpError(400, `mode must be one of: ${GAME.MODES.join(", ")}.`);
+  if (lang !== undefined) requireConjugation(lang, mode === "both" ? "conj" : mode);
   // The tenses to ask about; [] means all of the language's. Only the shape is checked here (see GAME.MODES).
   const tenses = body.tenses === undefined ? [] : body.tenses;
   if (

@@ -6,7 +6,7 @@ import { GAME } from "../src/config.js";
 import { bothReady, bothSeated, cleanCode, generateCode, join, readyOf, setReady, CODE_PATTERN } from "../src/game/lobby.js";
 import * as messages from "../src/game/messages.js";
 import { applyAnswer, buildCards, newMatch, startMatch, timeUp } from "../src/game/rules.js";
-import { parseGameSettings } from "../src/validate.js";
+import { parseGameSettings, requireConjugation } from "../src/validate.js";
 
 const fresh = () => ({
   lang: "fr",
@@ -153,6 +153,27 @@ test("game settings: bands default to the top 300 and must be a non-empty subset
   for (const bad of [{ maxRank: 50 }, { maxRank: "300" }, { bands: [] }, { bands: [50] }, { bands: "100" }, { bands: [100, "300"] }, { bands: null }, null, [], "x"]) {
     assert.throws(() => parseGameSettings(bad), { status: 400 }, JSON.stringify(bad));
   }
+});
+
+test("game settings: a language only gets the bands it has verbs for, and no conjugation unless it has any", () => {
+  // Hindi has 100 verbs and meaning questions only
+  assert.deepEqual(parseGameSettings({}, "hi").bands, [100]); // the default 100 + 300 is cut down to what exists
+  assert.deepEqual(parseGameSettings({ bands: [100] }, "hi").bands, [100]);
+  assert.deepEqual(parseGameSettings({ mode: "choice" }, "hi").mode, "choice");
+  for (const bad of [{ bands: [300] }, { bands: [100, 1000] }, { maxRank: 500 }, { mode: "conj" }, { mode: "both" }]) {
+    assert.throws(() => parseGameSettings(bad, "hi"), { status: 400 }, JSON.stringify(bad));
+  }
+  // the others are unchanged
+  assert.deepEqual(parseGameSettings({}, "fr").bands, [100, 300]);
+  assert.equal(parseGameSettings({ bands: [1000], mode: "both" }, "es").mode, "both");
+  // and without a language nothing extra is checked
+  assert.deepEqual(parseGameSettings({ bands: [1000], mode: "conj" }).bands, [1000]);
+});
+
+test("conjugation answers and reports are refused for a language without conjugation", () => {
+  assert.throws(() => requireConjugation("hi", "conj"), { status: 400 });
+  assert.doesNotThrow(() => requireConjugation("hi", "meaning"));
+  for (const lang of ["fr", "it", "es"]) assert.doesNotThrow(() => requireConjugation(lang, "conj"));
 });
 
 test("game settings: dir is the language into English by default, or English into the language", () => {

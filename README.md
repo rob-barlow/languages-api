@@ -1,6 +1,6 @@
 # languages-api
 
-The central API for the language-learning sites (`fr.`, `it.`, `es.`). A Cloudflare Worker
+The central API for the language-learning sites (`fr.`, `it.`, `es.`, `hi.`). A Cloudflare Worker
 backed by a D1 (SQLite) database. It stores which "pile" each signed-in user has put each verb
 in, separately per language.
 
@@ -61,7 +61,7 @@ The layers only call downwards: handlers use `db/` and `validate.js`; `db/` know
 
 ## Endpoints
 
-All require a signed-in user (the `session` cookie) except `/health`. `:lang` is one of `fr`, `it`, `es`.
+All require a signed-in user (the `session` cookie) except `/health`. `:lang` is one of `fr`, `it`, `es`, `hi`.
 Responses are JSON; errors look like `{ "error": "message" }`.
 
 | Method | Path | Body | Result |
@@ -75,7 +75,7 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | `POST` | `/languages/:lang/answers` | `{ verb, mode, dir?, tense?, format?, correct }` | `{ awarded, total }` |
 | `GET` | `/languages/:lang/score` | | `{ total, week }` (this user's points) |
 | `POST` | `/languages/:lang/answers/import` | `{ points }` | `{ imported, total }`. One-off, capped at 150,000, all-time only; `409` if already done |
-| `GET` | `/scoreboard?lang=fr\|it\|es\|all&period=all\|week` | | `{ entries: [{ rank, name, points, you }], you }`. **Public** (works signed out) |
+| `GET` | `/scoreboard?lang=fr\|it\|es\|hi\|all&period=all\|week` | | `{ entries: [{ rank, name, points, you }], you }`. **Public** (works signed out) |
 | `POST` | `/languages/:lang/games` | `{ bands?: [100, 300, 500, 1000], dir?: 'fr-en' \| 'en-fr', seconds?: 30 \| 60 \| 120 \| 300 \| 1800, mode?: 'meaning' \| 'conj' \| 'both' \| 'choice', tenses?: string[] }` (bands: any non-empty subset, the verb ranks 1-100, 101-300, 301-500, 501-1000, default `[100, 300]`; the older `maxRank` is still accepted. dir: `fr-en` shows the verb and you type the English, the default; `en-fr` the other way round. seconds: how long the race lasts, default 30; the lead that ends it early grows with the length: 5, 8, 12, 20, 40. mode: the questions, meaning (the default), conjugation, a mix of both, or `choice` (meaning questions answered by picking from four options); tenses: for conjugation, the tense keys to ask about, `[]` (the default) meaning all of the language's, only their shape is checked here. When conjugation or multiple choice is asked, `start` and `hello` also carry `rolls`, one random number per card, from which each browser works out the tense and person, or the four options, the same way) | `{ code }`: a new 1v1 match, caller is the host. Any other unfinished match this user hosts is cancelled |
 | `POST` | `/languages/:lang/reports` | `{ verb, mode, dir? \| tense + person, typed }` | `{ ok: true }`: "this answer should have counted", stored for review (a repeat is accepted and ignored; `429` after 20 a day) |
 | `GET` | `/games/:code` | | `{ ok: true }` if that match exists, else `404 "Match not found."` (the join box checks a typed code with this) |

@@ -17,6 +17,7 @@ const status = fn => {
 
 test("languages: known ones pass, unknown ones are 404", () => {
   assert.equal(parseLang("fr"), "fr");
+  assert.equal(parseLang("hi"), "hi");
   assert.equal(status(() => parseLang("de")), 404);
 });
 
@@ -24,6 +25,7 @@ test("verbs: accents, apostrophes and encoded input are accepted", () => {
   assert.equal(parseVerb("%C3%AAtre"), "être");
   assert.equal(parseVerb("s'asseoir"), "s'asseoir");
   assert.equal(parseVerb("se%20lever"), "se lever");
+  assert.equal(parseVerb(encodeURIComponent("पढ़ना")), "पढ़ना"); // Devanagari, with its combining marks
 });
 
 test("verbs: junk is rejected", () => {
