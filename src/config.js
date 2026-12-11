@@ -68,10 +68,11 @@ export const GAME = {
   // codes are historical and apply to every language, as in the sites' cards).
   DIRS: ["fr-en", "en-fr"],
   DEFAULT_DIR: "fr-en",
-  // What the questions are: 'meaning' (translate the verb, the default), 'conj' (conjugate it) or 'both' (a mix). For
+  // What the questions are: 'meaning' (translate the verb, the default), 'conj' (conjugate it), 'both' (a mix) or
+  // 'choice' (meaning questions answered by picking from four options). For
   // conjugation the host also ticks which tenses (keys such as "present"; the server cannot know a language's tenses,
   // so it only checks their shape, and a browser ignores any it does not recognise).
-  MODES: ["meaning", "conj", "both"],
+  MODES: ["meaning", "conj", "both", "choice"],
   DEFAULT_MODE: "meaning",
   MAX_TENSES: 20,
 };

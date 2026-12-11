@@ -170,8 +170,8 @@ test("game settings: seconds is the length of the race, one of the offered lengt
   }
 });
 
-test("game settings: mode is meaning by default, or conjugation, or both; tenses are keys, [] meaning all", () => {
-  for (const mode of ["meaning", "conj", "both"]) assert.equal(parseGameSettings({ mode }).mode, mode);
+test("game settings: mode is meaning by default, or conjugation, both, or multiple choice; tenses are keys, [] meaning all", () => {
+  for (const mode of ["meaning", "conj", "both", "choice"]) assert.equal(parseGameSettings({ mode }).mode, mode);
   assert.deepEqual(parseGameSettings({}).tenses, []);
   assert.deepEqual(parseGameSettings({ mode: "conj", tenses: ["present", "passe_compose", "present"] }).tenses, ["present", "passe_compose"]); // no repeats
   for (const bad of [{ mode: "verbs" }, { mode: "" }, { mode: null }, { mode: ["conj"] }, { tenses: "present" }, { tenses: [1] }, { tenses: ["Present"] },
@@ -184,6 +184,9 @@ test("conjugation: every card is dealt a roll, in the start and hello messages; 
   const meaning = startMatch(newMatch(buildCards([100, 300]), 30), 0);
   assert.equal("rolls" in meaning, false);
   assert.equal("rolls" in messages.start(meaning, 0), false);
+  const choice = startMatch(newMatch(buildCards([100, 300]), 30, "choice"), 0);
+  assert.equal(choice.rolls.length, choice.cards.length); // multiple choice deals rolls too: they pick the options
+  assert.deepEqual(messages.start(choice, 0).rolls, choice.rolls);
   const conj = startMatch(newMatch(buildCards([100, 300]), 30, "conj"), 0);
   assert.equal(conj.rolls.length, conj.cards.length);
   assert.ok(conj.rolls.every(roll => Number.isInteger(roll) && roll >= 0));

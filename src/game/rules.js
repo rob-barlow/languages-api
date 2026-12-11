@@ -34,8 +34,9 @@ export function timeRules(seconds = GAME.DEFAULT_SECONDS) {
 }
 
 // `mode` is the host's choice of questions (GAME.MODES). Unless it is 'meaning', every card also gets a roll: a random
-// number the browsers turn into the tense and person to ask for (and, in 'both', meaning or conjugation), the same way
-// on both sides, so the server needs to know nothing about any language's verbs. `random` is injectable for tests.
+// number the browsers turn into the tense and person to ask for (and, in 'both', meaning or conjugation), or into the
+// four options to pick from (in 'choice'), the same way on both sides, so the server needs to know nothing about any
+// language's verbs. `random` is injectable for tests.
 export function newMatch(cards, seconds, mode = GAME.DEFAULT_MODE, random = Math.random) {
   const { playMs, leadToWin } = timeRules(seconds);
   return {
