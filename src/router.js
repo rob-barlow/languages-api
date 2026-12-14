@@ -6,6 +6,7 @@
 import { json } from "./http.js";
 import * as answers from "./routes/answers.js";
 import * as games from "./routes/games.js";
+import * as history from "./routes/history.js";
 import * as piles from "./routes/piles.js";
 import * as profile from "./routes/profile.js";
 import * as reports from "./routes/reports.js";
@@ -30,6 +31,11 @@ const routes = [
   route("POST", "/languages/:lang/answers", answers.record),
   route("GET", "/languages/:lang/score", answers.score),
   route("POST", "/languages/:lang/answers/import", answers.importPoints),
+
+  route("GET", "/languages/:lang/history", history.get),
+  route("POST", "/languages/:lang/history/import", history.importLocal),
+  route("PUT", "/languages/:lang/claims/:verb", history.claim),
+  route("DELETE", "/languages/:lang/claims/:verb", history.unclaim),
 
   route("POST", "/languages/:lang/reports", reports.create),
 

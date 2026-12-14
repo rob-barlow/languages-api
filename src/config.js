@@ -92,3 +92,14 @@ export const VERB_PATTERN = /^[\p{L}\p{M}'’ -]{1,64}$/u;
 // Upper bounds, to keep a single request cheap.
 export const MAX_IMPORT_ENTRIES = 2000;
 export const MAX_BODY_BYTES = 256 * 1024;
+
+// Knowledge tracking (decision 0011). A "tier" is how a meaning question was answered: picked from options, or typed
+// (fr-en: the language into English; en-fr: English into the language). The names match the sites' knowledgeSettings.js.
+export const HISTORY_TIERS = ["choice", "typed-fr-en", "typed-en-fr"];
+export const HISTORY = {
+  DAYS_PER_VERB_TIER: 30, // the digest keeps the latest 30 days of each verb and tier
+  MAX_ROWS: 20000, // and never more than this many rows in one response
+  MAX_IMPORT_CLAIMS: 1000, // and up to this many "I already know this" claims
+  MAX_IMPORT_ROWS: 3000, // rows a signed-out player may upload once at first sign-in (a 256 KB body holds about 3,500)
+  EARLIEST_DAY: "2020-01-01", // an uploaded day outside EARLIEST_DAY..today is nonsense
+};

@@ -41,10 +41,13 @@ export async function recordAnswer(db, user, lang, answer, points, now) {
     upsertUser(db, user),
     db
       .prepare(
-        `INSERT INTO answers (user_sub, lang, verb, mode, dir, tense, format, correct, points, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+        `INSERT INTO answers (user_sub, lang, verb, mode, dir, tense, format, correct, correction, points, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
       )
-      .bind(user.sub, lang, answer.verb, answer.mode, answer.dir, answer.tense, answer.format ?? "typed", answer.correct ? 1 : 0, points, now),
+      .bind(
+        user.sub, lang, answer.verb, answer.mode, answer.dir, answer.tense, answer.format ?? "typed",
+        answer.correct ? 1 : 0, answer.correction ? 1 : 0, points, now,
+      ),
   ];
 
   if (points > 0) {

@@ -3,7 +3,7 @@
 import {
   LANGS, PILES, VERB_PATTERN, MAX_IMPORT_ENTRIES, MODES, DIRS, FORMATS, TENSE_PATTERN, PERIODS,
   DISPLAY_NAME_MIN, DISPLAY_NAME_MAX, DISPLAY_NAME_PATTERN, MAX_IMPORT_REQUEST_POINTS, GAME,
-  MAX_REPORTED_ANSWER_LENGTH, PERSON_COUNT, VERB_COUNT, CONJUGATION_LANGS,
+  MAX_REPORTED_ANSWER_LENGTH, PERSON_COUNT, VERB_COUNT, CONJUGATION_LANGS, HISTORY, HISTORY_TIERS,
 } from "./config.js";
 import { HttpError } from "./http.js";
 
@@ -50,9 +50,11 @@ export function parseImportBody(body) {
 }
 
 // Body for POST /answers: { verb, mode, dir?, tense?, format?, correct, correction? }
+//   `correction: true` marks "Count as correct": a correct answer that cancels the player's wrong answer to the same card
+//   (it is only valid together with correct: true).
 //   meaning questions need `dir` (and must not have `tense`); conjugation questions need `tense` (and no `dir`).
 //   `format` is 'typed' (the default) or 'choice' (picked from options); only meaning questions can be 'choice'.
-// Returns a clean { verb, mode, dir, tense, format, correct } with null for the field that does not apply.
+// Returns a clean { verb, mode, dir, tense, format, correct, correction } with null for the field that does not apply.
 export function parseAnswerBody(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Body must be a JSON object.");
   const { verb, mode, dir, tense, correct } = body;
@@ -63,16 +65,19 @@ export function parseAnswerBody(body) {
   if (!MODES.includes(mode)) throw new HttpError(400, `mode must be one of: ${MODES.join(", ")}.`);
   if (!FORMATS.includes(format)) throw new HttpError(400, `format must be one of: ${FORMATS.join(", ")}.`);
   if (typeof correct !== "boolean") throw new HttpError(400, "correct must be true or false.");
+  const correction = body.correction === undefined ? false : body.correction;
+  if (typeof correction !== "boolean") throw new HttpError(400, "correction must be true or false.");
+  if (correction && !correct) throw new HttpError(400, "correction only applies to a correct answer.");
 
   if (mode === "meaning") {
     if (!DIRS.includes(dir)) throw new HttpError(400, `dir must be one of: ${DIRS.join(", ")}.`);
     if (tense !== undefined) throw new HttpError(400, "tense only applies to conjugation answers.");
-    return { verb, mode, dir, tense: null, format, correct };
+    return { verb, mode, dir, tense: null, format, correct, correction };
   }
   if (format !== "typed") throw new HttpError(400, "format only applies to meaning answers.");
   if (typeof tense !== "string" || !TENSE_PATTERN.test(tense)) throw new HttpError(400, "tense is required for conjugation answers.");
   if (dir !== undefined) throw new HttpError(400, "dir only applies to meaning answers.");
-  return { verb, mode, dir: null, tense, format: "typed", correct };
+  return { verb, mode, dir: null, tense, format: "typed", correct, correction };
 }
 
 // Body for POST /reports: { verb, mode, dir? | tense + person, typed }. Returns a clean
@@ -191,4 +196,56 @@ export function parseImportPoints(body) {
     throw new HttpError(400, `points must be a whole number from 0 to ${MAX_IMPORT_REQUEST_POINTS}.`);
   }
   return points;
+}
+
+// Body for POST /history/import: { rows: [{ verb, tier, day, right, wrong }], claims?: [{ verb, day }] }, the browser's
+// local history in the digest's own shape, and the "I already know this" claims made while signed out (with their days). `today` is 'YYYY-MM-DD' (UTC). Rows for the same verb, tier and day are merged. Nothing here can
+// earn points: it only feeds the player's own levels, so the checks are about shape and plausibility.
+// Returns { rows, claims }.
+export function parseHistoryImport(body, today) {
+  const rows = body?.rows;
+  if (!Array.isArray(rows)) throw new HttpError(400, 'Body must look like { "rows": [{ "verb", "tier", "day", "right", "wrong" }] }.');
+  if (rows.length > HISTORY.MAX_IMPORT_ROWS) throw new HttpError(413, `At most ${HISTORY.MAX_IMPORT_ROWS} rows per import.`);
+
+  const merged = new Map();
+  for (const row of rows) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) throw new HttpError(400, "Each row must be an object.");
+    const { verb, tier, day } = row;
+    if (typeof verb !== "string") throw new HttpError(400, "verb is required.");
+    checkVerb(verb);
+    if (!HISTORY_TIERS.includes(tier)) throw new HttpError(400, `tier must be one of: ${HISTORY_TIERS.join(", ")}.`);
+    checkDay(day, today);
+    if (typeof row.right !== "boolean" || typeof row.wrong !== "boolean") throw new HttpError(400, "right and wrong must be true or false.");
+    if (!row.right && !row.wrong) throw new HttpError(400, "Each row must be right, wrong or both.");
+
+    const key = [verb, tier, day].join("|");
+    const before = merged.get(key);
+    merged.set(key, { verb, tier, day, right: row.right || Boolean(before?.right), wrong: row.wrong || Boolean(before?.wrong) });
+  }
+
+  const claimed = body.claims === undefined ? [] : body.claims;
+  if (!Array.isArray(claimed)) throw new HttpError(400, "claims must be a list.");
+  if (claimed.length > HISTORY.MAX_IMPORT_CLAIMS) throw new HttpError(413, `At most ${HISTORY.MAX_IMPORT_CLAIMS} claims per import.`);
+  const claims = new Map();
+  for (const claim of claimed) {
+    if (!claim || typeof claim !== "object" || Array.isArray(claim) || typeof claim.verb !== "string") throw new HttpError(400, "Each claim needs a verb and a day.");
+    checkVerb(claim.verb);
+    checkDay(claim.day, today);
+    const before = claims.get(claim.verb);
+    if (!before || claim.day < before) claims.set(claim.verb, claim.day); // the earliest date wins
+  }
+  return { rows: [...merged.values()], claims: [...claims].map(([verb, day]) => ({ verb, day })) };
+}
+
+function checkDay(day, today) {
+  if (!isRealDay(day) || day < HISTORY.EARLIEST_DAY || day > today) {
+    throw new HttpError(400, `day must be a date from ${HISTORY.EARLIEST_DAY} to today (YYYY-MM-DD).`);
+  }
+}
+
+// 'YYYY-MM-DD' that is a real calendar day (not 2025-02-31).
+function isRealDay(day) {
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const date = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === day;
 }

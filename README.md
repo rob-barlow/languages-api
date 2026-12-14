@@ -72,9 +72,13 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | `DELETE` | `/languages/:lang/piles/:verb` | | `{ ok: true }` (takes the verb out of its pile) |
 | `DELETE` | `/languages/:lang/piles` | | `{ ok: true }` (reset all progress in that language) |
 | `POST` | `/languages/:lang/piles/import` | `{ "piles": { "être": "always", ... } }` | `{ imported, skipped }` |
-| `POST` | `/languages/:lang/answers` | `{ verb, mode, dir?, tense?, format?, correct }` | `{ awarded, total }` |
+| `POST` | `/languages/:lang/answers` | `{ verb, mode, dir?, tense?, format?, correct, correction? }` | `{ awarded, total }`. `correction: true` marks "Count as correct" (only with `correct: true`) |
 | `GET` | `/languages/:lang/score` | | `{ total, week }` (this user's points) |
 | `POST` | `/languages/:lang/answers/import` | `{ points }` | `{ imported, total }`. One-off, capped at 150,000, all-time only; `409` if already done |
+| `GET` | `/languages/:lang/history` | | `{ digest: [{ verb, tier, day, right, wrong }], claims: [{ verb, day }] }`: what the browser needs to work out how well each verb is known (see below) |
+| `POST` | `/languages/:lang/history/import` | `{ rows: [{ verb, tier, day, right, wrong }], claims?: [{ verb, day }] }` | `{ imported, claims }`. One-off, a signed-out player's local history and claims (with their dates); up to 3,000 rows and 1,000 claims; `409` if already done |
+| `PUT` | `/languages/:lang/claims/:verb` | | `{ verb, day }`: "I already know this", dated today (UTC); a repeat keeps the first date |
+| `DELETE` | `/languages/:lang/claims/:verb` | | `{ ok: true }` (undo) |
 | `GET` | `/scoreboard?lang=fr\|it\|es\|hi\|all&period=all\|week` | | `{ entries: [{ rank, name, points, you }], you }`. **Public** (works signed out) |
 | `POST` | `/languages/:lang/games` | `{ bands?: [100, 300, 500, 1000], dir?: 'fr-en' \| 'en-fr', seconds?: 30 \| 60 \| 120 \| 300 \| 1800, mode?: 'meaning' \| 'conj' \| 'both' \| 'choice', tenses?: string[] }` (bands: any non-empty subset, the verb ranks 1-100, 101-300, 301-500, 501-1000, default `[100, 300]`; the older `maxRank` is still accepted. dir: `fr-en` shows the verb and you type the English, the default; `en-fr` the other way round. seconds: how long the race lasts, default 30; the lead that ends it early grows with the length: 5, 8, 12, 20, 40. mode: the questions, meaning (the default), conjugation, a mix of both, or `choice` (meaning questions answered by picking from four options); tenses: for conjugation, the tense keys to ask about, `[]` (the default) meaning all of the language's, only their shape is checked here. When conjugation or multiple choice is asked, `start` and `hello` also carry `rolls`, one random number per card, from which each browser works out the tense and person, or the four options, the same way) | `{ code }`: a new 1v1 match, caller is the host. Any other unfinished match this user hosts is cancelled |
 | `POST` | `/languages/:lang/reports` | `{ verb, mode, dir? \| tense + person, typed }` | `{ ok: true }`: "this answer should have counted", stored for review (a repeat is accepted and ignored; `429` after 20 a day) |
@@ -94,6 +98,13 @@ client. The same card pays in full for its first 3 correct answers each UTC day,
 `awarded` says what was actually paid. `mode` is `meaning` (needs `dir`: `fr-en` or `en-fr`) or `conj` (needs `tense`). Limits: 30 answers a
 minute and 1,000 a day (`429`). Weeks run Monday 00:00 UTC. Design and decisions:
 [language-learning-apps/docs/specs/scoreboard.md](../language-learning-apps/docs/specs/scoreboard.md).
+
+**Knowledge history** (decision 0011 in language-learning-apps). `GET .../history` returns a *digest* of the answers log, not
+the log: one row per verb, tier and UTC day, with `right` and `wrong` flags. Only meaning questions and real answers count
+(the points import is left out). `tier` is `choice` (picked from options), `typed-fr-en` (the language into English) or
+`typed-en-fr`. "Count as correct" (`correction` rows) cancels one wrong answer for the same verb and tier that day and is not a
+success. A player's uploaded local history is merged in. The latest 30 days of each verb and tier come back, at most 20,000 rows.
+The levels themselves are worked out in the browser. Claims never affect points, the scoreboard or 1v1.
 
 **Scoreboard.** Only players who chose a display name and ticked "show me" appear (top 50, ties share a rank).
 The response never contains account names, emails or ids. `you` is `{ points, rank, listed }` for a signed-in
@@ -123,6 +134,9 @@ See [migrations/0001_init.sql](migrations/0001_init.sql) and [migrations/0002_sc
 - `piles (user_sub, lang, verb, pile, updated_at)`: primary key `(user_sub, lang, verb)`. No row means
   the verb is not sorted yet.
 - `answers`: append-only log, one row per answer, with the points awarded. The source of truth. `format` is `typed` or `choice` (a meaning question picked from options, `0007_answer_format.sql`).
+- `claims (user_sub, lang, verb, day)`: "I already know this"; deleting the row is the undo (`0008_knowledge.sql`).
+- `history_import (user_sub, lang, verb, tier, day, got_right, got_wrong)`: a signed-out player's local history, brought over once;
+  the same shape as the digest, never part of the answers log. `answers.correction` (also `0008`) marks "Count as correct" rows.
 - `scores (user_sub, lang, total, week_start, week_points)`: running totals the scoreboards read; rebuildable from `answers`.
 - `profiles (user_sub, display_name, public)`: opt-in public name for the scoreboard; the only name ever shown.
 - `answer_reports`: a player's report that `typed` should count for a card (verb, mode, dir or tense + person), status
