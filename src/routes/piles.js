@@ -27,12 +27,6 @@ export async function remove({ env, params, user }) {
   return json({ ok: true });
 }
 
-// DELETE /languages/:lang/piles   (reset all progress for this language)
-export async function clear({ env, params, user }) {
-  await piles.clearPiles(env.DB, user.sub, parseLang(params.lang));
-  return json({ ok: true });
-}
-
 // POST /languages/:lang/piles/import   body { "piles": { "être": "always", ... } }
 export async function importFromBrowser({ request, env, params, user }) {
   const lang = parseLang(params.lang);

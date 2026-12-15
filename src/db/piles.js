@@ -36,11 +36,6 @@ export async function deletePile(db, sub, lang, verb) {
     .run();
 }
 
-// "Reset progress": removes every pile the user has in this language.
-export async function clearPiles(db, sub, lang) {
-  await db.prepare("DELETE FROM piles WHERE user_sub = ?1 AND lang = ?2").bind(sub, lang).run();
-}
-
 // One-off migration of a browser's localStorage piles. Existing server rows win: we only add
 // verbs the user has no pile for yet. `entries` is [[verb, pile], ...]. Returns how many were added.
 export async function importPiles(db, user, lang, entries) {

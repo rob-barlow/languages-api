@@ -23,7 +23,6 @@ const routes = [
   route("GET", "/health", () => json({ ok: true }), { public: true }),
 
   route("GET", "/languages/:lang/piles", piles.list),
-  route("DELETE", "/languages/:lang/piles", piles.clear),
   route("POST", "/languages/:lang/piles/import", piles.importFromBrowser),
   route("PUT", "/languages/:lang/piles/:verb", piles.set),
   route("DELETE", "/languages/:lang/piles/:verb", piles.remove),

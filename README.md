@@ -70,7 +70,6 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | `GET` | `/languages/:lang/piles` | | `{ piles: { "être": "always", ... } }` |
 | `PUT` | `/languages/:lang/piles/:verb` | `{ "pile": "dont" \| "sometimes" \| "always" }` | `{ verb, pile }` |
 | `DELETE` | `/languages/:lang/piles/:verb` | | `{ ok: true }` (takes the verb out of its pile) |
-| `DELETE` | `/languages/:lang/piles` | | `{ ok: true }` (reset all progress in that language) |
 | `POST` | `/languages/:lang/piles/import` | `{ "piles": { "être": "always", ... } }` | `{ imported, skipped }` |
 | `POST` | `/languages/:lang/answers` | `{ verb, mode, dir?, tense?, format?, correct, correction? }` | `{ awarded, total }`. `correction: true` marks "Count as correct" (only with `correct: true`) |
 | `GET` | `/languages/:lang/score` | | `{ total, week }` (this user's points) |
@@ -132,7 +131,8 @@ See [migrations/0001_init.sql](migrations/0001_init.sql) and [migrations/0002_sc
   email-code users. The auth service creates the row at sign-in (and owns `email`); this API refreshes
   `name` and `picture` when a user saves something. `name` and `email` are private: never return them to other users.
 - `piles (user_sub, lang, verb, pile, updated_at)`: primary key `(user_sub, lang, verb)`. No row means
-  the verb is not sorted yet.
+  the verb is not sorted yet. The sites no longer show piles (decision 0011): only the three read/write routes are kept, so a
+  site that has not been redeployed still works. Old rows are ignored.
 - `answers`: append-only log, one row per answer, with the points awarded. The source of truth. `format` is `typed` or `choice` (a meaning question picked from options, `0007_answer_format.sql`).
 - `claims (user_sub, lang, verb, day)`: "I already know this"; deleting the row is the undo (`0008_knowledge.sql`).
 - `history_import (user_sub, lang, verb, tier, day, got_right, got_wrong)`: a signed-out player's local history, brought over once;
