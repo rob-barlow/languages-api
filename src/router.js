@@ -7,7 +7,6 @@ import { json } from "./http.js";
 import * as answers from "./routes/answers.js";
 import * as games from "./routes/games.js";
 import * as history from "./routes/history.js";
-import * as piles from "./routes/piles.js";
 import * as profile from "./routes/profile.js";
 import * as reports from "./routes/reports.js";
 import * as scoreboard from "./routes/scoreboard.js";
@@ -22,10 +21,6 @@ const route = (method, pathname, handler, { public: isPublic = false } = {}) => 
 const routes = [
   route("GET", "/health", () => json({ ok: true }), { public: true }),
 
-  route("GET", "/languages/:lang/piles", piles.list),
-  route("POST", "/languages/:lang/piles/import", piles.importFromBrowser),
-  route("PUT", "/languages/:lang/piles/:verb", piles.set),
-  route("DELETE", "/languages/:lang/piles/:verb", piles.remove),
 
   route("POST", "/languages/:lang/answers", answers.record),
   route("GET", "/languages/:lang/score", answers.score),

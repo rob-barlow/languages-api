@@ -1,8 +1,8 @@
 # languages-api
 
 The central API for the language-learning sites (`fr.`, `it.`, `es.`, `hi.`). A Cloudflare Worker
-backed by a D1 (SQLite) database. It stores which "pile" each signed-in user has put each verb
-in, separately per language.
+backed by a D1 (SQLite) database. It stores each signed-in user's answers, points, "already known" claims and
+scoreboard name, separately per language.
 
 ## How it fits together
 
@@ -30,13 +30,11 @@ src/
   index.js        entry point: the request pipeline (route -> auth -> CSRF check -> handler -> CORS)
   router.js       the route table: every endpoint in one place
   routes/
-    piles.js      handlers: validate input, call db/, shape the response
     answers.js    handlers for recording answers, importing points and reading your score
     scoreboard.js the public scoreboard
     profile.js    your display name and opt-in
     reports.js    reports that an answer was marked wrong but should count
   db/
-    piles.js      all SQL for the piles table
     answers.js    SQL for the answers log, imports and the scores totals
     scoreboard.js SQL for the boards (reads scores, never the log)
     profiles.js   SQL for display names
@@ -49,14 +47,14 @@ src/
   points.js       pure rules: points per answer, week/day boundaries, answer limits
   validate.js     input validation (pure functions, unit tested)
   http.js         json() / readJson() / HttpError
-  config.js       constants: languages, piles, limits
+  config.js       constants: languages, limits
 scripts/          rebuild-scores.sql (recompute totals from the log)
 migrations/       D1 schema (0001_init.sql ... 0005_answer_reports.sql)
 test/             unit tests (npm test); test-helpers/d1.js runs the real SQL in memory
 wrangler.jsonc    Worker, D1 binding, routes and non-secret config
 ```
 
-Read in this order: `index.js` → `router.js` → `routes/piles.js` → `db/piles.js`.
+Read in this order: `index.js` → `router.js` → `routes/answers.js` → `db/answers.js`.
 The layers only call downwards: handlers use `db/` and `validate.js`; `db/` knows nothing about HTTP.
 
 ## Endpoints
@@ -67,10 +65,6 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | Method | Path | Body | Result |
 |---|---|---|---|
 | `GET` | `/health` | | `{ ok: true }` |
-| `GET` | `/languages/:lang/piles` | | `{ piles: { "être": "always", ... } }` |
-| `PUT` | `/languages/:lang/piles/:verb` | `{ "pile": "dont" \| "sometimes" \| "always" }` | `{ verb, pile }` |
-| `DELETE` | `/languages/:lang/piles/:verb` | | `{ ok: true }` (takes the verb out of its pile) |
-| `POST` | `/languages/:lang/piles/import` | `{ "piles": { "être": "always", ... } }` | `{ imported, skipped }` |
 | `POST` | `/languages/:lang/answers` | `{ verb, mode, dir?, tense?, format?, correct, correction? }` | `{ awarded, total }`. `correction: true` marks "Count as correct" (only with `correct: true`) |
 | `GET` | `/languages/:lang/score` | | `{ total, week }` (this user's points) |
 | `POST` | `/languages/:lang/answers/import` | `{ points }` | `{ imported, total }`. One-off, capped at 150,000, all-time only; `409` if already done |
@@ -87,9 +81,7 @@ Responses are JSON; errors look like `{ "error": "message" }`.
 | `GET` | `/me/profile` | | `{ displayName, public }` |
 | `PUT` | `/me/profile` | `{ displayName, public }` | the saved profile; `409` if the name is taken |
 
-`import` is for moving a browser's `localStorage` progress to the server once. Existing server
-piles win: only verbs the user has no pile for are added. Send verbs in the URL percent-encoded
-(`%C3%AAtre`); `encodeURIComponent` does this.
+Send verbs in the URL percent-encoded (`%C3%AAtre`); `encodeURIComponent` does this.
 
 **Points.** `POST .../answers` logs one answer; the server decides the points (100 for a correct meaning
 into English, 150 out of English, 100 for conjugation, 50 for a meaning question picked from options (`format: "choice"`, either way round), 0 for wrong answers) and never trusts a score from the
@@ -130,9 +122,6 @@ See [migrations/0001_init.sql](migrations/0001_init.sql) and [migrations/0002_sc
 - `users (sub, name, picture, created_at, email)`: `sub` is Google's stable user id, or `email:<uuid>` for
   email-code users. The auth service creates the row at sign-in (and owns `email`); this API refreshes
   `name` and `picture` when a user saves something. `name` and `email` are private: never return them to other users.
-- `piles (user_sub, lang, verb, pile, updated_at)`: primary key `(user_sub, lang, verb)`. No row means
-  the verb is not sorted yet. The sites no longer show piles (decision 0011): only the three read/write routes are kept, so a
-  site that has not been redeployed still works. Old rows are ignored.
 - `answers`: append-only log, one row per answer, with the points awarded. The source of truth. `format` is `typed` or `choice` (a meaning question picked from options, `0007_answer_format.sql`).
 - `claims (user_sub, lang, verb, day)`: "I already know this"; deleting the row is the undo (`0008_knowledge.sql`).
 - `history_import (user_sub, lang, verb, tier, day, got_right, got_wrong)`: a signed-out player's local history, brought over once;
@@ -154,7 +143,7 @@ See [migrations/0001_init.sql](migrations/0001_init.sql) and [migrations/0002_sc
   (`ALLOWED_HOSTS`) and use `Content-Type: application/json` (a plain HTML form can't).
 - **CORS**: only `ALLOWED_HOSTS` sites may read responses. List the exact language sites, not the
   whole domain.
-- **Input** is validated before it reaches SQL (language whitelist, verb pattern, pile whitelist, size
+- **Input** is validated before it reaches SQL (language whitelist, verb pattern, size
   limits), and all queries use bound parameters.
 
 ## Local development

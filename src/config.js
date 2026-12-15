@@ -8,8 +8,6 @@ export const LANGS = ["fr", "it", "es", "hi"];
 export const VERB_COUNT = { fr: 1000, it: 1000, es: 1000, hi: 100 };
 export const CONJUGATION_LANGS = ["fr", "it", "es"];
 
-// The three piles a verb can be in. Verbs the user hasn't sorted have no row at all.
-export const PILES = ["dont", "sometimes", "always"];
 
 // Points for a correct answer. Wrong answers, "I don't know" and skips earn 0, and points never go down.
 // (Decision 0001 in language-learning-apps/docs.) The front end has its own copy for signed-out play; this one wins.
@@ -90,7 +88,6 @@ export const SESSION_COOKIE = "session";
 export const VERB_PATTERN = /^[\p{L}\p{M}'’ -]{1,64}$/u;
 
 // Upper bounds, to keep a single request cheap.
-export const MAX_IMPORT_ENTRIES = 2000;
 export const MAX_BODY_BYTES = 256 * 1024;
 
 // Knowledge tracking (decision 0011). A "tier" is how a meaning question was answered: picked from options, or typed

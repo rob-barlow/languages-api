@@ -2,7 +2,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseLang, parseVerb, parsePile, parseImportBody, parseAnswerBody, parseBoardQuery, parseProfileBody, parseImportPoints, displayNameProblems, parseHistoryImport } from "../src/validate.js";
+import { parseLang, parseVerb, parseAnswerBody, parseBoardQuery, parseProfileBody, parseImportPoints, displayNameProblems, parseHistoryImport } from "../src/validate.js";
 import { HttpError } from "../src/http.js";
 
 const status = fn => {
@@ -34,23 +34,6 @@ test("verbs: junk is rejected", () => {
   assert.equal(status(() => parseVerb("drop%20table;")), 400);
   assert.equal(status(() => parseVerb("a%2Fb")), 400);
   assert.equal(status(() => parseVerb("%E0%A4%A")), 400); // broken percent-encoding
-});
-
-test("piles: only the three known values", () => {
-  assert.equal(parsePile("always"), "always");
-  assert.equal(status(() => parsePile("never")), 400);
-  assert.equal(status(() => parsePile(undefined)), 400);
-});
-
-test("import body: converts to [verb, pile] pairs and validates every entry", () => {
-  assert.deepEqual(parseImportBody({ piles: { être: "always", avoir: "dont" } }), [
-    ["être", "always"],
-    ["avoir", "dont"],
-  ]);
-  assert.equal(status(() => parseImportBody({})), 400);
-  assert.equal(status(() => parseImportBody({ piles: [] })), 400);
-  assert.equal(status(() => parseImportBody({ piles: { être: "nope" } })), 400);
-  assert.equal(status(() => parseImportBody({ piles: { "bad;verb": "dont" } })), 400);
 });
 
 test("answers: meaning needs a direction, conjugation needs a tense", () => {
