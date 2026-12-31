@@ -39,7 +39,7 @@ test("a claim without ?deck= is a verbs claim, and comes back as item and verb",
 
 test("an unknown deck, or a deck the language does not have, is refused and stores nothing", async () => {
   const db = createTestDb();
-  for (const deck of ["pronouns", "phrases"]) { // no site has phrases yet (config.js LANG_DECKS)
+  for (const deck of ["pronouns", "nouns"]) { // French has no nouns yet, and "pronouns" is no deck (config.js LANG_DECKS)
     await assert.rejects(get(ctx(db, { path: `/history?deck=${deck}` })), e => e.status === 400, deck);
     await assert.rejects(claim(ctx(db, { path: `/claims/aller?deck=${deck}`, params: { lang: "fr", item: "aller" }, method: "PUT" })), e => e.status === 400, deck);
     await assert.rejects(

@@ -12,7 +12,7 @@ export const CONJUGATION_LANGS = ["fr", "it", "es"];
 // refuses an answer for a deck a language does not offer. Add a deck to a language here when its site gets it.
 export const DECKS = ["verbs", "phrases", "nouns", "adjectives"];
 export const DEFAULT_DECK = "verbs"; // what a request that names no deck means, so older browsers keep working
-export const LANG_DECKS = { fr: ["verbs"], it: ["verbs"], es: ["verbs"], hi: ["verbs"] };
+export const LANG_DECKS = { fr: ["verbs", "phrases"], it: ["verbs"], es: ["verbs"], hi: ["verbs"] };
 export const CONJUGATION_DECKS = ["verbs"]; // the decks with conjugation questions
 
 

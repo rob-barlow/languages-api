@@ -173,7 +173,9 @@ test("deck: a request that names none is about verbs; an unknown deck is refused
 test("a language only has the decks it was given, and only verbs are conjugated", () => {
   assert.doesNotThrow(() => requireDeck("fr", "verbs", "meaning"));
   assert.doesNotThrow(() => requireDeck("es", "verbs", "conj"));
-  assert.equal(status(() => requireDeck("es", "phrases", "meaning")), 400, "no site has phrases yet");
+  assert.doesNotThrow(() => requireDeck("fr", "phrases", "meaning"));
+  assert.equal(status(() => requireDeck("fr", "phrases", "conj")), 400, "phrases have no conjugation questions");
+  assert.equal(status(() => requireDeck("es", "phrases", "meaning")), 400, "Spanish has no phrases yet");
   assert.equal(status(() => requireDeck("hi", "verbs", "conj")), 400, "Hindi has no conjugation");
 });
 
