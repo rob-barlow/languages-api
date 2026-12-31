@@ -8,6 +8,13 @@ export const LANGS = ["fr", "it", "es", "hi"];
 export const VERB_COUNT = { fr: 1000, it: 1000, es: 1000, hi: 100 };
 export const CONJUGATION_LANGS = ["fr", "it", "es"];
 
+// The decks of words a site can practise (decision 0018). LANG_DECKS is which of them each language has so far: the API
+// refuses an answer for a deck a language does not offer. Add a deck to a language here when its site gets it.
+export const DECKS = ["verbs", "phrases", "nouns", "adjectives"];
+export const DEFAULT_DECK = "verbs"; // what a request that names no deck means, so older browsers keep working
+export const LANG_DECKS = { fr: ["verbs"], it: ["verbs"], es: ["verbs"], hi: ["verbs"] };
+export const CONJUGATION_DECKS = ["verbs"]; // the decks with conjugation questions
+
 
 // Points for a correct answer. Wrong answers, "I don't know" and skips earn 0, and points never go down.
 // (Decision 0001 in language-learning-apps/docs.) The front end has its own copy for signed-out play; this one wins.
@@ -84,8 +91,9 @@ export const GAME = {
 // Name of the session cookie set by the auth service.
 export const SESSION_COOKIE = "session";
 
-// A verb is a lemma such as "être" or "s'asseoir": letters (any script), spaces, hyphens, apostrophes.
-export const VERB_PATTERN = /^[\p{L}\p{M}'’ -]{1,64}$/u;
+// An item's key is a verb's lemma such as "être" or "s'asseoir", or a phrase such as "a pesar de": letters (any script),
+// spaces, hyphens, apostrophes.
+export const ITEM_PATTERN = /^[\p{L}\p{M}'’ -]{1,64}$/u;
 
 // Upper bounds, to keep a single request cheap.
 export const MAX_BODY_BYTES = 256 * 1024;

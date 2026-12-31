@@ -8,7 +8,7 @@ import { weekStart } from "../src/points.js";
 
 const user = { sub: "u1", name: "Rob", picture: null };
 const NOW = Date.parse("2026-12-02T12:00:00Z") / 1000; // a Wednesday
-const meaning = { verb: "être", mode: "meaning", dir: "fr-en", tense: null, correct: true };
+const meaning = { deck: "verbs", item: "être", mode: "meaning", dir: "fr-en", tense: null, correct: true };
 
 test("a correct answer is logged and added to the total and the week", async () => {
   const db = createTestDb();
@@ -63,7 +63,7 @@ test("countRecent counts the last minute and today", async () => {
 
 test("countCardToday counts only today's correct answers to that exact card", async () => {
   const db = createTestDb();
-  const conj = { verb: "être", mode: "conj", dir: null, tense: "presente", correct: true };
+  const conj = { deck: "verbs", item: "être", mode: "conj", dir: null, tense: "presente", correct: true };
   await recordAnswer(db, user, "fr", meaning, 100, NOW - 60);
   await recordAnswer(db, user, "fr", meaning, 100, NOW - 50);
   await recordAnswer(db, user, "fr", { ...meaning, correct: false }, 0, NOW - 40); // wrong: not counted
@@ -96,4 +96,13 @@ test("a failed batch leaves nothing half-written", async () => {
   await assert.rejects(recordAnswer(db, user, "fr", { ...meaning, mode: "nonsense" }, 100, NOW)); // violates the CHECK
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM scores").first()).n, 0);
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM answers").first()).n, 0);
+});
+
+test("countCardToday is per deck: the same text in two decks is two cards", async () => {
+  const db = createTestDb();
+  await recordAnswer(db, user, "es", { ...meaning, item: "echar" }, 100, NOW - 20);
+  await recordAnswer(db, user, "es", { ...meaning, item: "echar", deck: "phrases" }, 100, NOW - 10);
+  await recordAnswer(db, user, "es", { ...meaning, item: "echar", deck: "phrases" }, 100, NOW - 5);
+  assert.equal(await countCardToday(db, "u1", "es", { ...meaning, item: "echar" }, NOW), 1);
+  assert.equal(await countCardToday(db, "u1", "es", { ...meaning, item: "echar", deck: "phrases" }, NOW), 2);
 });

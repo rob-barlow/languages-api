@@ -8,11 +8,16 @@ import { fileURLToPath } from "node:url";
 
 const MIGRATIONS = fileURLToPath(new URL("../migrations/", import.meta.url));
 
-export function createTestDb() {
+export const readMigration = name => fs.readFileSync(MIGRATIONS + name, "utf8");
+
+// `before`: a migration file name to stop short of, so a test can put rows in the older schema and then run that
+// migration itself (readMigration) to see what it does to them.
+export function createTestDb({ before = null } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   for (const file of fs.readdirSync(MIGRATIONS).filter(f => f.endsWith(".sql")).sort()) {
-    sqlite.exec(fs.readFileSync(MIGRATIONS + file, "utf8"));
+    if (before && file >= before) break;
+    sqlite.exec(readMigration(file));
   }
 
   const statement = (sql, params = []) => ({

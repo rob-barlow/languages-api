@@ -3,17 +3,17 @@
 import { HttpError, json, readJson } from "../http.js";
 import { MAX_IMPORTED_POINTS } from "../config.js";
 import { applyDailyCardCap, limitMessage, pointsFor } from "../points.js";
-import { parseAnswerBody, parseImportPoints, parseLang, requireConjugation } from "../validate.js";
+import { parseAnswerBody, parseImportPoints, parseLang, requireDeck } from "../validate.js";
 import * as answers from "../db/answers.js";
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
-// POST /languages/:lang/answers   body { verb, mode, dir? | tense?, correct }  ->  { awarded, total }
+// POST /languages/:lang/answers   body { deck?, item, mode, dir? | tense?, correct }  ->  { awarded, total }
 // The browser says what was answered and whether it was right; the points are decided here.
 export async function record({ request, env, params, user }) {
   const lang = parseLang(params.lang);
   const answer = parseAnswerBody(await readJson(request));
-  requireConjugation(lang, answer.mode);
+  requireDeck(lang, answer.deck, answer.mode);
   const now = nowSeconds();
 
   const message = limitMessage(await answers.countRecent(env.DB, user.sub, now));
