@@ -86,7 +86,7 @@ Send an item's key in the URL percent-encoded (`%C3%AAtre`); `encodeURIComponent
 **Decks** (decision 0018 in language-learning-apps). A deck is a kind of word: `verbs`, and later `phrases`, `nouns`,
 `adjectives` (`DECKS` in `src/config.js`). A request names its deck with `deck` in the body, or `?deck=` on a `GET`,
 `PUT` or `DELETE`, and means `verbs` when it names none. A language only answers for the decks in `LANG_DECKS`, which is
-only `verbs` until a site gets another. An item's key is the verb's infinitive or the phrase's text, the same shape
+`verbs` for each language, plus `phrases` for French, until a site gets another. An item's key is the verb's infinitive or the phrase's text, the same shape
 either way (`ITEM_PATTERN`). `conj` answers are only valid for a deck with conjugation. The JSON field was called `verb`
 before decks: it is still read when `item` is missing, and responses carry both until older browsers are gone.
 
