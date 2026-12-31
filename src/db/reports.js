@@ -19,10 +19,10 @@ export async function addReport(db, user, lang, report, now) {
     upsertUser(db, user),
     db
       .prepare(
-        `INSERT OR IGNORE INTO answer_reports (user_sub, lang, verb, mode, dir, tense, person, typed, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+        `INSERT OR IGNORE INTO answer_reports (user_sub, lang, deck, verb, mode, dir, tense, person, typed, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
       )
-      .bind(user.sub, lang, report.verb, report.mode, report.dir, report.tense, report.person, report.typed, now),
+      .bind(user.sub, lang, report.deck, report.item, report.mode, report.dir, report.tense, report.person, report.typed, now),
   ]);
   return insert.meta.changes === 1;
 }

@@ -11,8 +11,8 @@ import { createTestDb } from "../test-helpers/d1.js";
 
 const user = { sub: "u1", name: "Rob", picture: null };
 const NOW = Date.parse("2026-12-02T12:00:00Z") / 1000;
-const meaning = { verb: "aller", mode: "meaning", dir: "fr-en", tense: null, person: null, typed: "travel" };
-const conj = { verb: "être", mode: "conj", dir: null, tense: "present", person: 1, typed: "tu es là" };
+const meaning = { deck: "verbs", item: "aller", mode: "meaning", dir: "fr-en", tense: null, person: null, typed: "travel" };
+const conj = { deck: "verbs", item: "être", mode: "conj", dir: null, tense: "present", person: 1, typed: "tu es là" };
 
 const status = fn => {
   try {
@@ -34,8 +34,8 @@ test("bad report bodies are rejected", () => {
   const bad = body => assert.equal(status(() => parseReportBody(body)), 400, JSON.stringify(body));
   bad(null);
   bad([]);
-  bad({ ...meaning, verb: undefined });
-  bad({ ...meaning, verb: "x;y" });
+  bad({ ...meaning, item: undefined });
+  bad({ ...meaning, item: "x;y" });
   bad({ ...meaning, mode: "quiz" });
   bad({ ...meaning, typed: undefined });
   bad({ ...meaning, typed: "   " });
@@ -133,4 +133,11 @@ test(`the ${MAX_REPORTS_PER_DAY + 1}th new report in a day is refused (429)`, as
   for (let i = 0; i < MAX_REPORTS_PER_DAY; i++) assert.equal((await send(db, reportNumber(i))).status, 200);
   await assert.rejects(send(db, reportNumber(MAX_REPORTS_PER_DAY)), e => e.status === 429);
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM answer_reports").first()).n, MAX_REPORTS_PER_DAY);
+});
+
+test("the same card reported in two decks is two reports", async () => {
+  const db = createTestDb();
+  assert.equal(await addReport(db, user, "es", { ...meaning, item: "echar" }, NOW), true);
+  assert.equal(await addReport(db, user, "es", { ...meaning, item: "echar", deck: "phrases" }, NOW), true);
+  assert.equal(await addReport(db, user, "es", { ...meaning, item: "echar", deck: "phrases" }, NOW), false, "but not twice in one deck");
 });

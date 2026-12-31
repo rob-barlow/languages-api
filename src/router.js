@@ -28,8 +28,8 @@ const routes = [
 
   route("GET", "/languages/:lang/history", history.get),
   route("POST", "/languages/:lang/history/import", history.importLocal),
-  route("PUT", "/languages/:lang/claims/:verb", history.claim),
-  route("DELETE", "/languages/:lang/claims/:verb", history.unclaim),
+  route("PUT", "/languages/:lang/claims/:item", history.claim),
+  route("DELETE", "/languages/:lang/claims/:item", history.unclaim),
 
   route("POST", "/languages/:lang/reports", reports.create),
 

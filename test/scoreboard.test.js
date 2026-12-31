@@ -11,7 +11,7 @@ import { weekStart } from "../src/points.js";
 import { createTestDb } from "../test-helpers/d1.js";
 
 const NOW = Date.parse("2026-12-02T12:00:00Z") / 1000; // a Wednesday
-const meaning = { verb: "être", mode: "meaning", dir: "fr-en", tense: null, correct: true };
+const meaning = { deck: "verbs", item: "être", mode: "meaning", dir: "fr-en", tense: null, correct: true };
 const person = (sub, name = sub) => ({ sub, name: `${name}@private.example`, picture: null });
 
 // A player who has earned `points` in `lang` and chosen a public name.

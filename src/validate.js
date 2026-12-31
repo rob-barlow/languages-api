@@ -1,7 +1,7 @@
 // Input validation. Pure functions that throw HttpError, so they are easy to unit test.
 
 import {
-  LANGS, VERB_PATTERN, MODES, DIRS, FORMATS, TENSE_PATTERN, PERIODS,
+  LANGS, ITEM_PATTERN, DECKS, DEFAULT_DECK, LANG_DECKS, CONJUGATION_DECKS, MODES, DIRS, FORMATS, TENSE_PATTERN, PERIODS,
   DISPLAY_NAME_MIN, DISPLAY_NAME_MAX, DISPLAY_NAME_PATTERN, MAX_IMPORT_REQUEST_POINTS, GAME,
   MAX_REPORTED_ANSWER_LENGTH, PERSON_COUNT, VERB_COUNT, CONJUGATION_LANGS, HISTORY, HISTORY_TIERS,
 } from "./config.js";
@@ -17,35 +17,56 @@ export function requireConjugation(lang, mode) {
   if (mode === "conj" && !CONJUGATION_LANGS.includes(lang)) throw new HttpError(400, `${lang} has no conjugation questions.`);
 }
 
-// A verb that is already plain text (e.g. a key from a JSON body).
-function checkVerb(verb) {
-  if (!VERB_PATTERN.test(verb)) throw new HttpError(400, "Invalid verb.");
-  return verb;
+// A request that names no deck is about verbs, as every request was before there were decks.
+export function parseDeck(value) {
+  if (value == null) return DEFAULT_DECK;
+  if (!DECKS.includes(value)) throw new HttpError(400, `deck must be one of: ${DECKS.join(", ")}.`);
+  return value;
 }
 
-// A verb taken from a URL path, so it may still be percent-encoded (e.g. "%C3%AAtre").
-export function parseVerb(value) {
+// A language only has some decks, and only some decks have conjugation questions.
+export function requireDeck(lang, deck, mode) {
+  if (!LANG_DECKS[lang].includes(deck)) throw new HttpError(400, `${lang} has no ${deck} deck.`);
+  if (mode === "conj" && !CONJUGATION_DECKS.includes(deck)) throw new HttpError(400, `The ${deck} deck has no conjugation questions.`);
+  requireConjugation(lang, mode);
+}
+
+// An item key that is already plain text (e.g. a key from a JSON body).
+function checkItem(item) {
+  if (!ITEM_PATTERN.test(item)) throw new HttpError(400, "Invalid item.");
+  return item;
+}
+
+// The item a JSON object is about. It is `item`; `verb` is what browsers called it before there were decks, and is
+// still read, so a browser running older code keeps working.
+function itemOf(object) {
+  const item = object.item ?? object.verb;
+  if (typeof item !== "string") throw new HttpError(400, "item is required.");
+  return checkItem(item);
+}
+
+// An item key taken from a URL path, so it may still be percent-encoded (e.g. "%C3%AAtre").
+export function parseItem(value) {
   try {
-    return checkVerb(decodeURIComponent(value));
+    return checkItem(decodeURIComponent(value));
   } catch (err) {
     if (err instanceof HttpError) throw err;
-    throw new HttpError(400, "Verb is not valid URL encoding.");
+    throw new HttpError(400, "Item is not valid URL encoding.");
   }
 }
 
-// Body for POST /answers: { verb, mode, dir?, tense?, format?, correct, correction? }
+// Body for POST /answers: { deck?, item, mode, dir?, tense?, format?, correct, correction? }
 //   `correction: true` marks "Count as correct": a correct answer that cancels the player's wrong answer to the same card
 //   (it is only valid together with correct: true).
 //   meaning questions need `dir` (and must not have `tense`); conjugation questions need `tense` (and no `dir`).
 //   `format` is 'typed' (the default) or 'choice' (picked from options); only meaning questions can be 'choice'.
-// Returns a clean { verb, mode, dir, tense, format, correct, correction } with null for the field that does not apply.
+// Returns a clean { deck, item, mode, dir, tense, format, correct, correction } with null for the field that does not apply.
 export function parseAnswerBody(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Body must be a JSON object.");
-  const { verb, mode, dir, tense, correct } = body;
+  const { mode, dir, tense, correct } = body;
   const format = body.format === undefined ? "typed" : body.format;
-
-  if (typeof verb !== "string") throw new HttpError(400, "verb is required.");
-  checkVerb(verb);
+  const deck = parseDeck(body.deck);
+  const item = itemOf(body);
   if (!MODES.includes(mode)) throw new HttpError(400, `mode must be one of: ${MODES.join(", ")}.`);
   if (!FORMATS.includes(format)) throw new HttpError(400, `format must be one of: ${FORMATS.join(", ")}.`);
   if (typeof correct !== "boolean") throw new HttpError(400, "correct must be true or false.");
@@ -56,24 +77,23 @@ export function parseAnswerBody(body) {
   if (mode === "meaning") {
     if (!DIRS.includes(dir)) throw new HttpError(400, `dir must be one of: ${DIRS.join(", ")}.`);
     if (tense !== undefined) throw new HttpError(400, "tense only applies to conjugation answers.");
-    return { verb, mode, dir, tense: null, format, correct, correction };
+    return { deck, item, mode, dir, tense: null, format, correct, correction };
   }
   if (format !== "typed") throw new HttpError(400, "format only applies to meaning answers.");
   if (typeof tense !== "string" || !TENSE_PATTERN.test(tense)) throw new HttpError(400, "tense is required for conjugation answers.");
   if (dir !== undefined) throw new HttpError(400, "dir only applies to meaning answers.");
-  return { verb, mode, dir: null, tense, format: "typed", correct, correction };
+  return { deck, item, mode, dir: null, tense, format: "typed", correct, correction };
 }
 
-// Body for POST /reports: { verb, mode, dir? | tense + person, typed }. Returns a clean
-// { verb, mode, dir, tense, person, typed } with null for the fields that do not apply. `typed` is stored the way the
+// Body for POST /reports: { deck?, item, mode, dir? | tense + person, typed }. Returns a clean
+// { deck, item, mode, dir, tense, person, typed } with null for the fields that do not apply. `typed` is stored the way the
 // front end compares answers (lower case, straight apostrophes, single spaces, trimmed), so the same answer typed
 // differently is the same report.
 export function parseReportBody(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Body must be a JSON object.");
-  const { verb, mode, dir, tense, person, typed } = body;
-
-  if (typeof verb !== "string") throw new HttpError(400, "verb is required.");
-  checkVerb(verb);
+  const { mode, dir, tense, person, typed } = body;
+  const deck = parseDeck(body.deck);
+  const item = itemOf(body);
   if (!MODES.includes(mode)) throw new HttpError(400, `mode must be one of: ${MODES.join(", ")}.`);
   if (typeof typed !== "string") throw new HttpError(400, "typed is required.");
   const clean = typed.toLowerCase().replace(/[’`]/g, "'").replace(/\s+/g, " ").trim();
@@ -84,12 +104,12 @@ export function parseReportBody(body) {
   if (mode === "meaning") {
     if (!DIRS.includes(dir)) throw new HttpError(400, `dir must be one of: ${DIRS.join(", ")}.`);
     if (tense != null || person != null) throw new HttpError(400, "tense and person only apply to conjugation answers.");
-    return { verb, mode, dir, tense: null, person: null, typed: clean };
+    return { deck, item, mode, dir, tense: null, person: null, typed: clean };
   }
   if (typeof tense !== "string" || !TENSE_PATTERN.test(tense)) throw new HttpError(400, "tense is required for conjugation answers.");
   if (!Number.isInteger(person) || person < 0 || person >= PERSON_COUNT) throw new HttpError(400, `person must be a whole number from 0 to ${PERSON_COUNT - 1}.`);
   if (dir != null) throw new HttpError(400, "dir only applies to meaning answers.");
-  return { verb, mode, dir: null, tense, person, typed: clean };
+  return { deck, item, mode, dir: null, tense, person, typed: clean };
 }
 
 // Query string for GET /scoreboard: ?lang=fr|it|es|all&period=all|week (both optional).
@@ -182,29 +202,30 @@ export function parseImportPoints(body) {
   return points;
 }
 
-// Body for POST /history/import: { rows: [{ verb, tier, day, right, wrong }], claims?: [{ verb, day }] }, the browser's
-// local history in the digest's own shape, and the "I already know this" claims made while signed out (with their days). `today` is 'YYYY-MM-DD' (UTC). Rows for the same verb, tier and day are merged. Nothing here can
+// Body for POST /history/import: { deck?, rows: [{ item, tier, day, right, wrong }], claims?: [{ item, day }] }, the
+// browser's local history of one deck in the digest's own shape, and the "I already know this" claims made while signed
+// out (with their days). `today` is 'YYYY-MM-DD' (UTC). Rows for the same item, tier and day are merged. Nothing here can
 // earn points: it only feeds the player's own levels, so the checks are about shape and plausibility.
-// Returns { rows, claims }.
+// Returns { deck, rows, claims }.
 export function parseHistoryImport(body, today) {
   const rows = body?.rows;
-  if (!Array.isArray(rows)) throw new HttpError(400, 'Body must look like { "rows": [{ "verb", "tier", "day", "right", "wrong" }] }.');
+  if (!Array.isArray(rows)) throw new HttpError(400, 'Body must look like { "rows": [{ "item", "tier", "day", "right", "wrong" }] }.');
+  const deck = parseDeck(body.deck);
   if (rows.length > HISTORY.MAX_IMPORT_ROWS) throw new HttpError(413, `At most ${HISTORY.MAX_IMPORT_ROWS} rows per import.`);
 
   const merged = new Map();
   for (const row of rows) {
     if (!row || typeof row !== "object" || Array.isArray(row)) throw new HttpError(400, "Each row must be an object.");
-    const { verb, tier, day } = row;
-    if (typeof verb !== "string") throw new HttpError(400, "verb is required.");
-    checkVerb(verb);
+    const { tier, day } = row;
+    const item = itemOf(row);
     if (!HISTORY_TIERS.includes(tier)) throw new HttpError(400, `tier must be one of: ${HISTORY_TIERS.join(", ")}.`);
     checkDay(day, today);
     if (typeof row.right !== "boolean" || typeof row.wrong !== "boolean") throw new HttpError(400, "right and wrong must be true or false.");
     if (!row.right && !row.wrong) throw new HttpError(400, "Each row must be right, wrong or both.");
 
-    const key = [verb, tier, day].join("|");
+    const key = [item, tier, day].join("|");
     const before = merged.get(key);
-    merged.set(key, { verb, tier, day, right: row.right || Boolean(before?.right), wrong: row.wrong || Boolean(before?.wrong) });
+    merged.set(key, { item, tier, day, right: row.right || Boolean(before?.right), wrong: row.wrong || Boolean(before?.wrong) });
   }
 
   const claimed = body.claims === undefined ? [] : body.claims;
@@ -212,13 +233,13 @@ export function parseHistoryImport(body, today) {
   if (claimed.length > HISTORY.MAX_IMPORT_CLAIMS) throw new HttpError(413, `At most ${HISTORY.MAX_IMPORT_CLAIMS} claims per import.`);
   const claims = new Map();
   for (const claim of claimed) {
-    if (!claim || typeof claim !== "object" || Array.isArray(claim) || typeof claim.verb !== "string") throw new HttpError(400, "Each claim needs a verb and a day.");
-    checkVerb(claim.verb);
+    if (!claim || typeof claim !== "object" || Array.isArray(claim)) throw new HttpError(400, "Each claim needs an item and a day.");
+    const item = itemOf(claim);
     checkDay(claim.day, today);
-    const before = claims.get(claim.verb);
-    if (!before || claim.day < before) claims.set(claim.verb, claim.day); // the earliest date wins
+    const before = claims.get(item);
+    if (!before || claim.day < before) claims.set(item, claim.day); // the earliest date wins
   }
-  return { rows: [...merged.values()], claims: [...claims].map(([verb, day]) => ({ verb, day })) };
+  return { deck, rows: [...merged.values()], claims: [...claims].map(([item, day]) => ({ item, day })) };
 }
 
 function checkDay(day, today) {
